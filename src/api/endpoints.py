@@ -313,6 +313,7 @@ async def analyze_video(
             processing_time=processing_time,
             metadata=results.get("metadata", {}),
             summary=results.get("summary", {}),  # Include video summary
+            malay_summary=results.get("malay_summary"),  # Include Malay video summary
             message="Video analysis completed successfully"
         )
         

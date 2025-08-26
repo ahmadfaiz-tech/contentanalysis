@@ -38,6 +38,15 @@ except ImportError:
         CLIP_AVAILABLE = False
         logger.warning("CLIP not available, video analysis will use alternative methods")
 
+# Try to import EasyOCR
+try:
+    import easyocr
+    EASYOCR_AVAILABLE = True
+    logger.info("EasyOCR loaded successfully for text extraction")
+except ImportError:
+    EASYOCR_AVAILABLE = False
+    logger.warning("EasyOCR not available, text extraction will be disabled")
+
 
 class VideoAnalyzer:
     """Advanced video analysis with frame extraction and temporal analysis"""
@@ -99,6 +108,14 @@ class VideoAnalyzer:
                 self.models['clip'] = None
                 self.processors['clip'] = None
             
+            # Initialize OCR reader if available
+            if EASYOCR_AVAILABLE:
+                logger.info("Initializing EasyOCR reader for text extraction...")
+                self.ocr_reader = easyocr.Reader(['en', 'ms'])  # English and Malay
+                logger.success("EasyOCR reader initialized successfully")
+            else:
+                self.ocr_reader = None
+            
         except Exception as e:
             logger.error(f"Failed to initialize models: {e}")
             # Don't raise error, continue without CLIP
@@ -138,6 +155,12 @@ class VideoAnalyzer:
         # Analyze frames
         frame_analyses = self._analyze_frames(frames)
         
+        # Extract all text from frames
+        extracted_texts = [frame.get('extracted_text', '') for frame in frame_analyses if frame.get('extracted_text')]
+        
+        # Classify video category using enhanced logic
+        category = self._classify_video_category(frame_analyses, extracted_texts)
+        
         # Detect scenes
         scenes = self._detect_scenes(frame_analyses)
         
@@ -149,6 +172,10 @@ class VideoAnalyzer:
         
         # Generate video summary
         summary = self._generate_video_summary(frame_analyses, scenes)
+        
+        # Generate Malay summary
+        dominant_labels = self._get_dominant_labels(frame_analyses)
+        malay_summary = self._generate_video_malay_summary(frame_analyses, extracted_texts, category, dominant_labels)
         
         # Calculate feature vector for similarity
         feature_vector = self._extract_video_feature_vector(frames)
@@ -169,6 +196,8 @@ class VideoAnalyzer:
             "scenes": scenes,
             "temporal_features": temporal_features,
             "summary": summary,
+            "malay_summary": malay_summary,
+            "extracted_texts": extracted_texts,
             "feature_vector": feature_vector.tolist(),
             "category": category,
             "frame_count": len(frames),
@@ -293,6 +322,9 @@ class VideoAnalyzer:
                 # Load and preprocess frame
                 image = Image.open(frame_path).convert('RGB')
                 
+                # Extract text from frame using OCR
+                extracted_text = self._extract_text_from_frame(frame_path)
+                
                 if CLIP_AVAILABLE == True:
                     # OpenAI CLIP
                     image_tensor = self.processors['clip'](image).unsqueeze(0).to(self.device)
@@ -331,7 +363,8 @@ class VideoAnalyzer:
                 analyses.append({
                     "frame": frame_path,
                     "labels": frame_labels,
-                    "features": image_features.cpu().numpy().flatten()
+                    "features": image_features.cpu().numpy().flatten(),
+                    "extracted_text": extracted_text
                 })
                 
             except Exception as e:
@@ -861,6 +894,172 @@ class VideoAnalyzer:
         self._cleanup_temp_frames(frames)
         
         return keyframes
+    
+    def _extract_text_from_frame(self, frame_path: str) -> str:
+        """Extract text from video frame using OCR"""
+        try:
+            if not self.ocr_reader:
+                return ""
+            
+            # Read text from image
+            results = self.ocr_reader.readtext(frame_path)
+            
+            # Extract text content
+            extracted_texts = []
+            for (bbox, text, confidence) in results:
+                if confidence > 0.5:  # Only high confidence text
+                    extracted_texts.append(text.strip())
+            
+            return " | ".join(extracted_texts) if extracted_texts else ""
+            
+        except Exception as e:
+            logger.error(f"OCR text extraction failed for {frame_path}: {e}")
+            return ""
+    
+    def _classify_video_category(self, frame_analyses: List[dict], extracted_texts: List[str]) -> str:
+        """Classify video category based on visual and text analysis"""
+        try:
+            # Initialize category scores
+            category_scores = {
+                "people": 0,
+                "animals": 0,
+                "education": 0,
+                "technology": 0,
+                "food": 0,
+                "nature": 0,
+                "entertainment": 0,
+                "motivation": 0
+            }
+            
+            # Analyze labels from all frames
+            all_labels = {}
+            for frame in frame_analyses:
+                for label, confidence in frame.get('labels', {}).items():
+                    if label in all_labels:
+                        all_labels[label] = max(all_labels[label], confidence)
+                    else:
+                        all_labels[label] = confidence
+            
+            # Check for people indicators
+            people_indicators = [
+                "person talking", "man speaking", "woman presenting", "people discussing",
+                "human faces", "someone explaining", "person holding", "people interacting",
+                "teacher teaching", "presenter", "person in front", "talking head",
+                "human subjects", "person-centered"
+            ]
+            
+            for label in all_labels:
+                label_lower = label.lower()
+                
+                # People detection
+                if any(indicator in label_lower for indicator in people_indicators):
+                    category_scores["people"] += all_labels[label] * 2  # High weight for people
+                
+                # Animal detection
+                if any(animal in label_lower for animal in ["cat", "dog", "bird", "animal"]):
+                    category_scores["animals"] += all_labels[label]
+                
+                # Education detection  
+                if any(edu in label_lower for edu in ["education", "learning", "teaching", "tutorial"]):
+                    category_scores["education"] += all_labels[label]
+                
+                # Technology detection
+                if any(tech in label_lower for tech in ["technology", "gadget", "computer", "phone"]):
+                    category_scores["technology"] += all_labels[label]
+                
+                # Motivational content
+                if any(motiv in label_lower for motiv in ["motivational", "inspirational", "life coaching"]):
+                    category_scores["motivation"] += all_labels[label]
+            
+            # Analyze extracted text for category hints
+            all_text = " ".join(extracted_texts).lower()
+            if all_text:
+                if any(word in all_text for word in ["learn", "tutorial", "course", "lesson", "education"]):
+                    category_scores["education"] += 0.5
+                if any(word in all_text for word in ["motivate", "inspire", "success", "goals", "achieve"]):
+                    category_scores["motivation"] += 0.5
+                if any(word in all_text for word in ["person", "people", "speaker", "presenter", "talk"]):
+                    category_scores["people"] += 0.3
+            
+            # Return category with highest score
+            if max(category_scores.values()) > 0:
+                return max(category_scores, key=category_scores.get)
+            
+            return "entertainment"  # Default fallback
+            
+        except Exception as e:
+            logger.error(f"Category classification failed: {e}")
+            return "entertainment"
+    
+    def _generate_video_malay_summary(self, frame_analyses: List[dict], extracted_texts: List[str], 
+                                    category: str, dominant_labels: dict) -> str:
+        """Generate Malay summary for video content"""
+        try:
+            summary_parts = []
+            
+            # Collect all extracted text
+            all_text = " | ".join(extracted_texts) if extracted_texts else ""
+            
+            # Check for human presence
+            human_detected = False
+            human_activity = None
+            
+            for frame in frame_analyses:
+                for label in frame.get('labels', {}):
+                    label_lower = label.lower()
+                    if any(human_indicator in label_lower for human_indicator in 
+                           ["person", "man", "woman", "people", "human", "talking", "speaking", "presenting"]):
+                        human_detected = True
+                        if "talking" in label_lower or "speaking" in label_lower:
+                            human_activity = "bercakap"
+                        elif "presenting" in label_lower:
+                            human_activity = "membentangkan"
+                        elif "explaining" in label_lower:
+                            human_activity = "menerangkan"
+                        break
+                if human_detected:
+                    break
+            
+            # Generate summary based on content
+            if human_detected:
+                if human_activity:
+                    summary_parts.append(f"Video ini menunjukkan seseorang yang sedang {human_activity}")
+                else:
+                    summary_parts.append("Video ini menunjukkan seseorang dalam kandungan visual")
+                
+                # Add category context
+                if category == "education":
+                    summary_parts.append("dalam konteks pembelajaran atau pendidikan")
+                elif category == "motivation":
+                    summary_parts.append("dengan kandungan motivasi dan inspirasi")
+                elif category == "people":
+                    summary_parts.append("dengan fokus kepada interaksi manusia")
+                    
+            else:
+                # No human detected
+                if category == "animals":
+                    summary_parts.append("Video ini menunjukkan kandungan berkaitan haiwan")
+                elif category == "nature":
+                    summary_parts.append("Video ini menunjukkan pemandangan alam semula jadi")
+                elif category == "technology":
+                    summary_parts.append("Video ini menunjukkan kandungan teknologi atau gadget")
+                else:
+                    summary_parts.append("Video ini menunjukkan kandungan visual yang menarik")
+            
+            # Add text information if available
+            if all_text and len(all_text.strip()) > 0:
+                summary_parts.append(f"dengan teks yang dikesan: \"{all_text[:100]}...\"" if len(all_text) > 100 else f"dengan teks: \"{all_text}\"")
+            
+            # Add duration context
+            duration = len(frame_analyses) * 0.5  # Approximate
+            if duration > 0:
+                summary_parts.append(f"Video berdurasi kira-kira {duration:.1f} saat")
+            
+            return ". ".join(summary_parts) + "."
+            
+        except Exception as e:
+            logger.error(f"Malay video summary generation failed: {e}")
+            return "Video telah dianalisis tetapi ringkasan tidak dapat dijana."
 
 
 if __name__ == "__main__":

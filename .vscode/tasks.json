@@ -277,6 +277,28 @@
             },
             "problemMatcher": [],
             "detail": "Check project setup status dan dependencies"
+        },
+        {
+            "label": "🎬 Test Video Upload (Enhanced)",
+            "type": "shell",
+            "command": "python",
+            "args": [
+                "examples/test_upload_video.py"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": "test",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "new",
+                "showReuseMessage": true,
+                "clear": false
+            },
+            "problemMatcher": [],
+            "detail": "Test enhanced video upload dengan OCR text extraction, people detection, dan Malay summary generation"
         }
     ]
 }
