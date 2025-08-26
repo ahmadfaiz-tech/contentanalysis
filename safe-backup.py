@@ -356,21 +356,27 @@ def prompt_for_commit_title():
         # Flush stdout to ensure prompt is displayed
         sys.stdout.flush()
         
-        # Try to get input with better error handling
+        # Simple and reliable input method for Windows
         try:
+            # Wait a bit for user to see the prompt
+            time.sleep(0.5)
+            
+            # Try to get input with a simple approach
             title = input().strip()
+            
             if title:
                 return title
             else:
                 Logger.warning('⚠️  Title kosong, menggunakan default title...')
                 return 'Update ContentAnalysis project files'
+                
         except (KeyboardInterrupt, EOFError):
-            Logger.warning('\n⚠️  Operation cancelled or no input available, menggunakan default title...')
+            Logger.warning('\n⚠️  Operation cancelled, menggunakan default title...')
             return 'Update ContentAnalysis project files'
         except Exception as e:
             Logger.warning(f'⚠️  Input error: {str(e)}, menggunakan default title...')
             return 'Update ContentAnalysis project files'
-            
+        
     except Exception as e:
         Logger.warning(f'⚠️  Prompt error: {str(e)}, menggunakan default title...')
         return 'Update ContentAnalysis project files'
