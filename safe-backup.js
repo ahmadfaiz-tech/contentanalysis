@@ -332,24 +332,12 @@ function getCommitTitle() {
         }
     }
     
-    // Detect VSCode environment dan fallback ke default
-    const isVSCode = process.env.VSCODE_PID || 
-                    process.env.VSCODE_INJECTION || 
-                    process.env.TERM_PROGRAM?.toLowerCase().includes('vscode');
-    
-    if (isVSCode) {
-        log.warning('⚠️  VSCode task detected - interactive input tidak reliable.');
-        log.info('💡 Next time, guna: node safe-backup.js "your custom title"');
-        log.info('📝 Menggunakan default title untuk sekarang...');
-        return Promise.resolve('Update ContentAnalysis project files');
-    }
-    
-    // Try interactive input untuk non-VSCode environments
-    return promptForTitleInteractive();
+    // Always prompt for title if no command line argument
+    return promptForTitle();
 }
 
-// Fungsi untuk interactive prompt (non-VSCode)
-function promptForTitleInteractive() {
+// Fungsi untuk prompt user untuk title
+function promptForTitle() {
     return new Promise((resolve) => {
         const rl = readline.createInterface({
             input: process.stdin,
