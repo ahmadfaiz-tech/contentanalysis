@@ -288,7 +288,7 @@
             "options": {
                 "cwd": "${workspaceFolder}"
             },
-            "group": "test",
+            "group": "build",
             "presentation": {
                 "echo": true,
                 "reveal": "always",

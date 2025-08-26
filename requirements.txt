@@ -52,7 +52,11 @@ transformers>=4.30.0
 accelerate>=0.20.0
 
 # OCR and Text Extraction
-easyocr>=1.7.0
+paddlepaddle>=2.5.0
+paddleocr>=2.7.0
+
+# Object Detection and Vision AI
+ultralytics>=8.0.0
 
 # Optional - Advanced Features
 # redis>=4.6.0

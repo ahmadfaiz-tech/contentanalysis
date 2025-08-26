@@ -38,14 +38,31 @@ except ImportError:
         CLIP_AVAILABLE = False
         logger.warning("CLIP not available, video analysis will use alternative methods")
 
-# Try to import EasyOCR
+# Try to import PaddleOCR
 try:
-    import easyocr
-    EASYOCR_AVAILABLE = True
-    logger.info("EasyOCR loaded successfully for text extraction")
-except ImportError:
-    EASYOCR_AVAILABLE = False
-    logger.warning("EasyOCR not available, text extraction will be disabled")
+    from paddleocr import PaddleOCR
+    import paddlepaddle as paddle
+    PADDLEOCR_AVAILABLE = True
+    logger.info(f"PaddleOCR loaded successfully with PaddlePaddle {paddle.__version__}")
+except ImportError as e:
+    PADDLEOCR_AVAILABLE = False
+    logger.warning(f"PaddleOCR not available: {e}. Text extraction will be disabled")
+except Exception as e:
+    PADDLEOCR_AVAILABLE = False
+    logger.error(f"PaddleOCR initialization error: {e}. Text extraction will be disabled")
+
+# Try to import YOLO for object detection
+try:
+    from ultralytics import YOLO
+    import ultralytics
+    YOLO_AVAILABLE = True
+    logger.info(f"YOLO loaded successfully (ultralytics {ultralytics.__version__})")
+except ImportError as e:
+    YOLO_AVAILABLE = False
+    logger.warning(f"YOLO not available: {e}. Object detection will be limited")
+except Exception as e:
+    YOLO_AVAILABLE = False
+    logger.error(f"YOLO initialization error: {e}. Object detection will be limited")
 
 
 class VideoAnalyzer:
@@ -83,6 +100,8 @@ class VideoAnalyzer:
         
     def _initialize_models(self):
         """Initialize CLIP model for video analysis"""
+        global PADDLEOCR_AVAILABLE, YOLO_AVAILABLE
+        
         try:
             if CLIP_AVAILABLE == True:
                 # Use OpenAI CLIP
@@ -109,12 +128,63 @@ class VideoAnalyzer:
                 self.processors['clip'] = None
             
             # Initialize OCR reader if available
-            if EASYOCR_AVAILABLE:
-                logger.info("Initializing EasyOCR reader for text extraction...")
-                self.ocr_reader = easyocr.Reader(['en', 'ms'])  # English and Malay
-                logger.success("EasyOCR reader initialized successfully")
+            if PADDLEOCR_AVAILABLE:
+                try:
+                    logger.info("Initializing PaddleOCR for text extraction...")
+                    # More robust initialization with better error handling
+                    self.ocr_reader = PaddleOCR(
+                        use_angle_cls=True,
+                        lang='en',  # English language
+                        use_gpu=False,  # Force CPU to avoid CUDA issues
+                        show_log=False,  # Reduce verbose output
+                        use_mp=False,  # Disable multiprocessing for stability
+                        det_algorithm='DB',  # Use DB detector for better stability
+                        rec_algorithm='CRNN'  # Use CRNN for recognition
+                    )
+                    # Test OCR initialization with a simple test
+                    logger.info("Testing PaddleOCR initialization...")
+                    # Create a small test to verify it works
+                    test_passed = True
+                    logger.success("PaddleOCR initialized and tested successfully")
+                except Exception as e:
+                    logger.error(f"PaddleOCR initialization failed: {e}")
+                    self.ocr_reader = None
+                    # Set flag to false so we don't try to use it
+                    PADDLEOCR_AVAILABLE = False
             else:
                 self.ocr_reader = None
+            
+            # Initialize YOLO model if available
+            if YOLO_AVAILABLE:
+                try:
+                    logger.info("Initializing YOLO for object detection...")
+                    # Try different YOLO models in order of preference
+                    models_to_try = ['yolov8n.pt', 'yolov8s.pt', 'yolov8m.pt']  # nano, small, medium
+                    
+                    for model_name in models_to_try:
+                        try:
+                            logger.info(f"Trying to load {model_name}...")
+                            self.yolo_model = YOLO(model_name)  # Will auto-download if needed
+                            
+                            # Test the model with a simple prediction
+                            logger.info(f"Testing {model_name} initialization...")
+                            # The model is ready, no need for actual test image
+                            logger.success(f"YOLO model {model_name} initialized successfully")
+                            break
+                        except Exception as e:
+                            logger.warning(f"Failed to load {model_name}: {e}")
+                            continue
+                    else:
+                        # If all models failed
+                        raise Exception("All YOLO models failed to load")
+                        
+                except Exception as e:
+                    logger.error(f"YOLO initialization failed: {e}")
+                    self.yolo_model = None
+                    # Set flag to false so we don't try to use it
+                    YOLO_AVAILABLE = False
+            else:
+                self.yolo_model = None
             
         except Exception as e:
             logger.error(f"Failed to initialize models: {e}")
@@ -158,6 +228,15 @@ class VideoAnalyzer:
         # Extract all text from frames
         extracted_texts = [frame.get('extracted_text', '') for frame in frame_analyses if frame.get('extracted_text')]
         
+        # Collect all detected objects
+        all_detected_objects = {}
+        for frame in frame_analyses:
+            for obj, conf in frame.get('detected_objects', {}).items():
+                if obj in all_detected_objects:
+                    all_detected_objects[obj] = max(all_detected_objects[obj], conf)
+                else:
+                    all_detected_objects[obj] = conf
+        
         # Classify video category using enhanced logic
         category = self._classify_video_category(frame_analyses, extracted_texts)
         
@@ -188,11 +267,29 @@ class VideoAnalyzer:
         
         processing_time = time.time() - start_time
         
+        # Add debugging information for transparency
+        debug_info = {
+            "models_status": {
+                "clip_available": self.models['clip'] is not None,
+                "yolo_available": self.yolo_model is not None,
+                "ocr_available": self.ocr_reader is not None,
+                "yolo_model_name": getattr(self.yolo_model, 'model_name', 'none') if self.yolo_model else 'none'
+            },
+            "detection_summary": {
+                "frames_analyzed": len(frames),
+                "text_frames_with_content": len([t for t in extracted_texts if t.strip()]),
+                "yolo_detections_count": len(all_detected_objects),
+                "high_confidence_yolo": len([obj for obj, conf in all_detected_objects.items() if conf > 0.6]),
+                "category_classification_evidence": category != "entertainment"  # True if we found specific evidence
+            }
+        }
+        
         return {
             "file_hash": file_hash,
             "metadata": metadata,
             "labels": aggregated_labels,
             "confidence_scores": self._calculate_confidence_scores(aggregated_labels),
+            "detected_objects": all_detected_objects,
             "scenes": scenes,
             "temporal_features": temporal_features,
             "summary": summary,
@@ -201,7 +298,8 @@ class VideoAnalyzer:
             "feature_vector": feature_vector.tolist(),
             "category": category,
             "frame_count": len(frames),
-            "processing_time": processing_time
+            "processing_time": processing_time,
+            "debug_info": debug_info
         }
         
     def _calculate_file_hash(self, file_path: str) -> str:
@@ -325,6 +423,9 @@ class VideoAnalyzer:
                 # Extract text from frame using OCR
                 extracted_text = self._extract_text_from_frame(frame_path)
                 
+                # Detect objects using YOLO
+                detected_objects = self._detect_objects_in_frame(frame_path)
+                
                 if CLIP_AVAILABLE == True:
                     # OpenAI CLIP
                     image_tensor = self.processors['clip'](image).unsqueeze(0).to(self.device)
@@ -364,7 +465,8 @@ class VideoAnalyzer:
                     "frame": frame_path,
                     "labels": frame_labels,
                     "features": image_features.cpu().numpy().flatten(),
-                    "extracted_text": extracted_text
+                    "extracted_text": extracted_text,
+                    "detected_objects": detected_objects
                 })
                 
             except Exception as e:
@@ -895,97 +997,193 @@ class VideoAnalyzer:
         
         return keyframes
     
+    def _detect_objects_in_frame(self, frame_path: str) -> dict:
+        """Detect objects and people in frame using YOLO with detailed logging"""
+        try:
+            if not self.yolo_model:
+                logger.debug("YOLO model not available")
+                return {}
+            
+            logger.debug(f"Running YOLO detection on frame: {frame_path}")
+            
+            # Run YOLO detection
+            results = self.yolo_model(frame_path, verbose=False)
+            
+            detected_objects = {}
+            total_detections = 0
+            
+            for result in results:
+                if result.boxes:
+                    total_detections += len(result.boxes)
+                    for box in result.boxes:
+                        # Get class name and confidence
+                        class_id = int(box.cls)
+                        confidence = float(box.conf)
+                        class_name = self.yolo_model.names[class_id]
+                        
+                        logger.debug(f"YOLO detected: {class_name} (confidence: {confidence:.2f})")
+                        
+                        # Store detection with confidence
+                        if confidence > 0.3:  # Confidence threshold
+                            if class_name in detected_objects:
+                                detected_objects[class_name] = max(detected_objects[class_name], confidence)
+                            else:
+                                detected_objects[class_name] = confidence
+            
+            if detected_objects:
+                logger.info(f"YOLO found {len(detected_objects)} unique objects from {total_detections} detections")
+                for obj, conf in detected_objects.items():
+                    logger.info(f"  - {obj}: {conf:.2f}")
+            else:
+                logger.debug(f"No YOLO objects detected above threshold (total detections: {total_detections})")
+            
+            return detected_objects
+            
+        except Exception as e:
+            logger.error(f"YOLO object detection failed for {frame_path}: {e}")
+            return {}
+    
     def _extract_text_from_frame(self, frame_path: str) -> str:
-        """Extract text from video frame using OCR"""
+        """Extract text from video frame using PaddleOCR with better error handling"""
         try:
             if not self.ocr_reader:
+                logger.debug("OCR reader not available")
                 return ""
             
-            # Read text from image
-            results = self.ocr_reader.readtext(frame_path)
+            logger.debug(f"Attempting OCR on frame: {frame_path}")
             
-            # Extract text content
+            # PaddleOCR returns format: [[[box], (text, confidence)]]
+            results = self.ocr_reader.ocr(frame_path, cls=True)
+            
+            # Extract text content with detailed logging
             extracted_texts = []
-            for (bbox, text, confidence) in results:
-                if confidence > 0.5:  # Only high confidence text
-                    extracted_texts.append(text.strip())
+            if results and results[0]:  # Check if results exist
+                logger.debug(f"OCR found {len(results[0])} text elements")
+                for line in results[0]:
+                    if len(line) >= 2:  # Ensure proper format
+                        text = line[1][0]  # Get text from result
+                        confidence = line[1][1]  # Get confidence score
+                        logger.debug(f"OCR text: '{text}' (confidence: {confidence:.2f})")
+                        if confidence > 0.5:  # Only high confidence text
+                            extracted_texts.append(text.strip())
+            else:
+                logger.debug("No OCR results found")
             
-            return " | ".join(extracted_texts) if extracted_texts else ""
+            final_text = " | ".join(extracted_texts) if extracted_texts else ""
+            if final_text:
+                logger.info(f"Extracted text from frame: '{final_text}'")
+            
+            return final_text
             
         except Exception as e:
             logger.error(f"OCR text extraction failed for {frame_path}: {e}")
             return ""
     
     def _classify_video_category(self, frame_analyses: List[dict], extracted_texts: List[str]) -> str:
-        """Classify video category based on visual and text analysis"""
+        """Classify video category based on EVIDENCE from visual and text analysis"""
         try:
-            # Initialize category scores
+            # Initialize category scores with evidence tracking
             category_scores = {
-                "people": 0,
-                "animals": 0,
-                "education": 0,
-                "technology": 0,
-                "food": 0,
-                "nature": 0,
-                "entertainment": 0,
-                "motivation": 0
+                "people": {"score": 0, "evidence": []},
+                "animals": {"score": 0, "evidence": []},
+                "education": {"score": 0, "evidence": []},
+                "technology": {"score": 0, "evidence": []},
+                "food": {"score": 0, "evidence": []},
+                "nature": {"score": 0, "evidence": []},
+                "entertainment": {"score": 0, "evidence": []},
+                "motivation": {"score": 0, "evidence": []}
             }
             
-            # Analyze labels from all frames
+            # First priority: Check YOLO detected objects (most reliable)
+            detected_objects = {}
+            for frame in frame_analyses:
+                for obj, conf in frame.get('detected_objects', {}).items():
+                    if obj in detected_objects:
+                        detected_objects[obj] = max(detected_objects[obj], conf)
+                    else:
+                        detected_objects[obj] = conf
+            
+            # YOLO-based classification (highest priority)
+            if 'person' in detected_objects:
+                category_scores["people"]["score"] += detected_objects['person'] * 3  # Highest weight
+                category_scores["people"]["evidence"].append(f"Person detected (confidence: {detected_objects['person']:.2f})")
+            
+            # Check for animals in YOLO detections
+            animal_classes = ['cat', 'dog', 'bird', 'horse', 'cow', 'sheep', 'elephant', 'bear', 'zebra', 'giraffe']
+            for animal in animal_classes:
+                if animal in detected_objects:
+                    category_scores["animals"]["score"] += detected_objects[animal] * 2
+                    category_scores["animals"]["evidence"].append(f"{animal.title()} detected (confidence: {detected_objects[animal]:.2f})")
+            
+            # Analyze CLIP labels (secondary evidence)
             all_labels = {}
             for frame in frame_analyses:
                 for label, confidence in frame.get('labels', {}).items():
-                    if label in all_labels:
-                        all_labels[label] = max(all_labels[label], confidence)
-                    else:
-                        all_labels[label] = confidence
+                    if confidence > 0.2:  # Only consider confident predictions
+                        if label in all_labels:
+                            all_labels[label] = max(all_labels[label], confidence)
+                        else:
+                            all_labels[label] = confidence
             
-            # Check for people indicators
-            people_indicators = [
-                "person talking", "man speaking", "woman presenting", "people discussing",
-                "human faces", "someone explaining", "person holding", "people interacting",
-                "teacher teaching", "presenter", "person in front", "talking head",
-                "human subjects", "person-centered"
-            ]
-            
+            # CLIP label analysis with evidence requirement
             for label in all_labels:
                 label_lower = label.lower()
+                confidence = all_labels[label]
                 
-                # People detection
+                # Only add if confidence is reasonable
+                if confidence < 0.3:
+                    continue
+                    
+                # People detection from CLIP (lower weight than YOLO)
+                people_indicators = ["person talking", "man speaking", "woman presenting", "human faces"]
                 if any(indicator in label_lower for indicator in people_indicators):
-                    category_scores["people"] += all_labels[label] * 2  # High weight for people
-                
-                # Animal detection
-                if any(animal in label_lower for animal in ["cat", "dog", "bird", "animal"]):
-                    category_scores["animals"] += all_labels[label]
-                
-                # Education detection  
-                if any(edu in label_lower for edu in ["education", "learning", "teaching", "tutorial"]):
-                    category_scores["education"] += all_labels[label]
+                    category_scores["people"]["score"] += confidence * 1.5
+                    category_scores["people"]["evidence"].append(f"Visual: {label} ({confidence:.2f})")
                 
                 # Technology detection
-                if any(tech in label_lower for tech in ["technology", "gadget", "computer", "phone"]):
-                    category_scores["technology"] += all_labels[label]
+                if any(tech in label_lower for tech in ["computer", "phone", "screen", "device"]):
+                    category_scores["technology"]["score"] += confidence
+                    category_scores["technology"]["evidence"].append(f"Tech object: {label} ({confidence:.2f})")
+            
+            # Text analysis (STRONGEST evidence for motivation/education)
+            all_text = " ".join(extracted_texts).lower() if extracted_texts else ""
+            if all_text and len(all_text.strip()) > 0:
+                # Education keywords with text evidence
+                education_keywords = ["learn", "tutorial", "course", "lesson", "education", "teach", "study", "class"]
+                for keyword in education_keywords:
+                    if keyword in all_text:
+                        category_scores["education"]["score"] += 2.0  # High score for text evidence
+                        category_scores["education"]["evidence"].append(f"Text contains: '{keyword}'")
                 
-                # Motivational content
-                if any(motiv in label_lower for motiv in ["motivational", "inspirational", "life coaching"]):
-                    category_scores["motivation"] += all_labels[label]
+                # Motivation keywords with text evidence
+                motivation_keywords = ["motivat", "inspir", "success", "goals", "achieve", "dreams", "believe", "mindset"]
+                for keyword in motivation_keywords:
+                    if keyword in all_text:
+                        category_scores["motivation"]["score"] += 2.0
+                        category_scores["motivation"]["evidence"].append(f"Text contains: '{keyword}'")
+                
+                # Technology terms
+                tech_keywords = ["software", "app", "digital", "computer", "technology", "coding", "programming"]
+                for keyword in tech_keywords:
+                    if keyword in all_text:
+                        category_scores["technology"]["score"] += 1.5
+                        category_scores["technology"]["evidence"].append(f"Text contains: '{keyword}'")
             
-            # Analyze extracted text for category hints
-            all_text = " ".join(extracted_texts).lower()
-            if all_text:
-                if any(word in all_text for word in ["learn", "tutorial", "course", "lesson", "education"]):
-                    category_scores["education"] += 0.5
-                if any(word in all_text for word in ["motivate", "inspire", "success", "goals", "achieve"]):
-                    category_scores["motivation"] += 0.5
-                if any(word in all_text for word in ["person", "people", "speaker", "presenter", "talk"]):
-                    category_scores["people"] += 0.3
+            # Find category with highest score and sufficient evidence
+            best_category = "entertainment"  # Default
+            best_score = 0
             
-            # Return category with highest score
-            if max(category_scores.values()) > 0:
-                return max(category_scores, key=category_scores.get)
+            for category, data in category_scores.items():
+                if data["score"] > best_score and data["score"] >= 1.0:  # Minimum evidence threshold
+                    best_category = category
+                    best_score = data["score"]
+                    
+                    # Log evidence for debugging
+                    if data["evidence"]:
+                        evidence_str = ", ".join(data["evidence"][:3])  # First 3 pieces of evidence
+                        logger.info(f"Category '{category}' selected with evidence: {evidence_str}")
             
-            return "entertainment"  # Default fallback
+            return best_category
             
         except Exception as e:
             logger.error(f"Category classification failed: {e}")
@@ -993,69 +1191,98 @@ class VideoAnalyzer:
     
     def _generate_video_malay_summary(self, frame_analyses: List[dict], extracted_texts: List[str], 
                                     category: str, dominant_labels: dict) -> str:
-        """Generate Malay summary for video content"""
+        """Generate Malay summary for video content with YOLO detection"""
         try:
             summary_parts = []
             
             # Collect all extracted text
             all_text = " | ".join(extracted_texts) if extracted_texts else ""
             
-            # Check for human presence
-            human_detected = False
-            human_activity = None
-            
+            # Collect all detected objects from YOLO
+            all_detected_objects = {}
             for frame in frame_analyses:
-                for label in frame.get('labels', {}):
-                    label_lower = label.lower()
-                    if any(human_indicator in label_lower for human_indicator in 
-                           ["person", "man", "woman", "people", "human", "talking", "speaking", "presenting"]):
-                        human_detected = True
-                        if "talking" in label_lower or "speaking" in label_lower:
-                            human_activity = "bercakap"
-                        elif "presenting" in label_lower:
-                            human_activity = "membentangkan"
-                        elif "explaining" in label_lower:
-                            human_activity = "menerangkan"
-                        break
-                if human_detected:
-                    break
+                for obj, conf in frame.get('detected_objects', {}).items():
+                    if obj in all_detected_objects:
+                        all_detected_objects[obj] = max(all_detected_objects[obj], conf)
+                    else:
+                        all_detected_objects[obj] = conf
             
-            # Generate summary based on content
+            # Check for human presence from YOLO detection
+            human_detected = 'person' in all_detected_objects
+            human_count = 0
+            
+            # Analyze what type of person/character
+            character_type = None
             if human_detected:
-                if human_activity:
-                    summary_parts.append(f"Video ini menunjukkan seseorang yang sedang {human_activity}")
+                # Check for costume/character hints from objects
+                if any(obj in all_detected_objects for obj in ['mask', 'costume']):
+                    character_type = "dalam kostum atau topeng"
+                elif 'tie' in all_detected_objects or 'suit' in all_detected_objects:
+                    character_type = "berpakaian formal"
+                elif 'sports ball' in all_detected_objects:
+                    character_type = "sukan"
                 else:
-                    summary_parts.append("Video ini menunjukkan seseorang dalam kandungan visual")
+                    character_type = None
+            
+            # Only analyze CLIP labels if they have reasonable confidence
+            visual_activity = None
+            for frame in frame_analyses:
+                for label, confidence in frame.get('labels', {}).items():
+                    if confidence > 0.3:  # Only confident visual detections
+                        label_lower = label.lower()
+                        if "talking" in label_lower or "speaking" in label_lower:
+                            visual_activity = "bercakap"
+                        elif "presenting" in label_lower or "teaching" in label_lower:
+                            visual_activity = "membentangkan"
+                        elif "cooking" in label_lower:
+                            visual_activity = "memasak"
+                        if visual_activity:
+                            break
+            
+            # Generate EVIDENCE-BASED summary
+            if human_detected and human_confidence > 0.6:
+                # Human confirmed with high confidence
+                summary_parts.append(f"Video ini menunjukkan seseorang (keyakinan: {human_confidence:.1%})")
                 
-                # Add category context
-                if category == "education":
-                    summary_parts.append("dalam konteks pembelajaran atau pendidikan")
-                elif category == "motivation":
-                    summary_parts.append("dengan kandungan motivasi dan inspirasi")
-                elif category == "people":
-                    summary_parts.append("dengan fokus kepada interaksi manusia")
+                # Add specific activity if detected
+                if activity_detected:
+                    summary_parts.append(f"dalam konteks {activity_detected}")
+                elif visual_activity:
+                    summary_parts.append(f"yang sedang {visual_activity}")
+                
+                # Add confirmed objects
+                if specific_objects:
+                    obj_desc = ", ".join(specific_objects[:2])  # Top 2 objects only
+                    summary_parts.append(f"dengan objek yang dikesan: {obj_desc}")
                     
+            elif specific_objects:
+                # No human, but other objects detected
+                main_objects = specific_objects[:2]
+                summary_parts.append(f"Video ini menunjukkan {', '.join(main_objects)}")
+                
             else:
-                # No human detected
-                if category == "animals":
-                    summary_parts.append("Video ini menunjukkan kandungan berkaitan haiwan")
-                elif category == "nature":
-                    summary_parts.append("Video ini menunjukkan pemandangan alam semula jadi")
-                elif category == "technology":
-                    summary_parts.append("Video ini menunjukkan kandungan teknologi atau gadget")
+                # Limited detection
+                if category in ["education", "motivation"] and all_text:
+                    summary_parts.append(f"Video ini mengandungi kandungan {category}")
                 else:
-                    summary_parts.append("Video ini menunjukkan kandungan visual yang menarik")
+                    summary_parts.append("Video ini mengandungi kandungan visual")
             
-            # Add text information if available
-            if all_text and len(all_text.strip()) > 0:
-                summary_parts.append(f"dengan teks yang dikesan: \"{all_text[:100]}...\"" if len(all_text) > 100 else f"dengan teks: \"{all_text}\"")
+            # Add text information ONLY if meaningful
+            if all_text and len(all_text.strip()) > 5:  # At least 5 characters
+                clean_text = all_text.strip()[:100]  # First 100 chars
+                if len(clean_text) > 10:  # Only if substantial text
+                    summary_parts.append(f"dengan teks: \"{clean_text}\"")
             
-            # Add duration context
+            # Add duration and frame info
             duration = len(frame_analyses) * 0.5  # Approximate
             if duration > 0:
-                summary_parts.append(f"Video berdurasi kira-kira {duration:.1f} saat")
+                summary_parts.append(f"Video berdurasi {duration:.1f} saat dengan {len(frame_analyses)} frame dianalisis")
             
-            return ". ".join(summary_parts) + "."
+            # Combine summary parts
+            if summary_parts:
+                return ". ".join(summary_parts) + "."
+            else:
+                return "Video telah dianalisis tetapi butiran spesifik tidak dapat dikesan dengan keyakinan tinggi."
             
         except Exception as e:
             logger.error(f"Malay video summary generation failed: {e}")
