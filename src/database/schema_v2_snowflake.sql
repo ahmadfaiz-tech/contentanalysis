@@ -145,7 +145,6 @@ END;
 $$ LANGUAGE plpgsql;
 
 -- Trigger to automatically mark latest analysis
-DROP TRIGGER IF EXISTS mark_latest_analysis_trigger ON content_analysis;
 CREATE TRIGGER mark_latest_analysis_trigger
     BEFORE INSERT ON content_analysis
     FOR EACH ROW
@@ -161,7 +160,6 @@ END;
 $$ LANGUAGE plpgsql;
 
 -- Create trigger for updated_at
-DROP TRIGGER IF EXISTS update_content_analysis_updated_at ON content_analysis;
 CREATE TRIGGER update_content_analysis_updated_at 
     BEFORE UPDATE ON content_analysis 
     FOR EACH ROW 
