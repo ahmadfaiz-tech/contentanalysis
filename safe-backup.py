@@ -71,6 +71,33 @@ def run_command(command, ignore_errors=False, cwd=None):
             raise
         return ""
 
+def get_default_branch():
+    """Dapatkan nama branch default (master/main)"""
+    try:
+        # Try to get current branch
+        current_branch = run_command('git branch --show-current', ignore_errors=True)
+        if current_branch:
+            return current_branch
+        
+        # Try to detect default branch from remote
+        remote_output = run_command('git remote show origin', ignore_errors=True)
+        if 'HEAD branch:' in remote_output:
+            for line in remote_output.split('\n'):
+                if 'HEAD branch:' in line:
+                    return line.split('HEAD branch:')[1].strip()
+        
+        # Check if main exists
+        branches = run_command('git branch -a', ignore_errors=True)
+        if 'main' in branches:
+            return 'main'
+        elif 'master' in branches:
+            return 'master'
+        
+        # Default fallback
+        return 'main'
+    except:
+        return 'main'
+
 def setup_git():
     """Setup Git repository untuk ContentAnalysis"""
     Logger.info('🔧 Setup Git repository...')
@@ -316,6 +343,11 @@ def backup_current_state_safely():
 
 def prompt_for_commit_title():
     """Prompt user untuk title commit"""
+    # Check if running in interactive environment
+    if not sys.stdin.isatty():
+        Logger.warning('⚠️  Running in non-interactive mode, menggunakan default title...')
+        return 'Update ContentAnalysis project files'
+    
     print(f"\n{Colors.CYAN}{Colors.BRIGHT}📝 Masukkan title untuk commit message:{Colors.RESET}")
     print(f"{Colors.YELLOW}Contoh: 'fix server crash', 'add video analysis', 'update database schema'{Colors.RESET}")
     print(f"{Colors.BLUE}Title: {Colors.RESET}", end="")
@@ -327,9 +359,9 @@ def prompt_for_commit_title():
         else:
             Logger.warning('⚠️  Title kosong, menggunakan default title...')
             return 'Update ContentAnalysis project files'
-    except KeyboardInterrupt:
-        Logger.warning('\n⚠️  Operation cancelled')
-        sys.exit(0)
+    except (KeyboardInterrupt, EOFError):
+        Logger.warning('\n⚠️  Operation cancelled or no input available, menggunakan default title...')
+        return 'Update ContentAnalysis project files'
 
 def commit_and_push():
     """Commit dan push ke GitHub"""
@@ -360,17 +392,18 @@ def commit_and_push():
         except Exception as e:
             Logger.warning(f'⚠️  Could not create backup branch: {str(e)}')
         
-        # Push to main branch
-        Logger.info('🚀 Pushing to main branch...')
+        # Get default branch dan push
+        default_branch = get_default_branch()
+        Logger.info(f'🚀 Pushing to {default_branch} branch...')
         try:
-            run_command('git checkout main')
-            run_command('git push origin main')
-            Logger.success('✅ Successfully pushed to main branch')
+            run_command(f'git checkout {default_branch}')
+            run_command(f'git push origin {default_branch}')
+            Logger.success(f'✅ Successfully pushed to {default_branch} branch')
         except Exception as e:
             if 'non-fast-forward' in str(e) or 'failed to push' in str(e):
-                Logger.warning('⚠️  Using force push to main...')
-                run_command('git push origin main --force')
-                Logger.success('✅ Successfully force pushed to main branch')
+                Logger.warning(f'⚠️  Using force push to {default_branch}...')
+                run_command(f'git push origin {default_branch} --force')
+                Logger.success(f'✅ Successfully force pushed to {default_branch} branch')
             else:
                 raise
     
@@ -383,9 +416,10 @@ def cleanup():
     Logger.info('🧹 Cleaning up...')
     
     try:
-        # Switch back to main branch
-        run_command('git checkout main')
-        Logger.success('✅ Switched back to main branch')
+        # Switch back to default branch
+        default_branch = get_default_branch()
+        run_command(f'git checkout {default_branch}')
+        Logger.success(f'✅ Switched back to {default_branch} branch')
         
         # Delete local backup branch
         try:
