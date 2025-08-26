@@ -428,15 +428,29 @@ def cleanup():
     Logger.info('🧹 Cleaning up...')
     
     try:
-        # Switch back to default branch
-        default_branch = get_default_branch()
-        run_command(f'git checkout {default_branch}')
-        Logger.success(f'✅ Switched back to {default_branch} branch')
+        # Get current branch first
+        current_branch = run_command('git branch --show-current', ignore_errors=True)
+        Logger.debug(f'Current branch: {current_branch}')
         
-        # Delete local backup branch
+        # Get default branch
+        default_branch = get_default_branch()
+        Logger.debug(f'Default branch: {default_branch}')
+        
+        # Only switch if we're not already on default branch
+        if current_branch != default_branch:
+            try:
+                run_command(f'git checkout {default_branch}')
+                Logger.success(f'✅ Switched back to {default_branch} branch')
+            except Exception as e:
+                Logger.warning(f'⚠️  Could not switch to {default_branch}: {str(e)}')
+        
+        # Delete local backup branch only if it exists and we're not on it
         try:
-            run_command(f'git branch -D {BACKUP_BRANCH}')
-            Logger.success(f'✅ Deleted local backup branch: {BACKUP_BRANCH}')
+            if current_branch != BACKUP_BRANCH:
+                run_command(f'git branch -D {BACKUP_BRANCH}')
+                Logger.success(f'✅ Deleted local backup branch: {BACKUP_BRANCH}')
+            else:
+                Logger.warning(f'⚠️  Cannot delete current branch {BACKUP_BRANCH}')
         except Exception as e:
             Logger.warning(f'⚠️  Could not delete local backup branch: {str(e)}')
     
