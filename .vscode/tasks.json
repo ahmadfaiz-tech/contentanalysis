@@ -1,0 +1,284 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "🛡️ Safe Backup ContentAnalysis",
+            "type": "shell",
+            "command": "python",
+            "args": [
+                "safe-backup.py"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [],
+            "group": "build",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "new",
+                "showReuseMessage": true,
+                "clear": false
+            },
+            "detail": "Safe backup - TIDAK akan hilangkan fail penting seperti Python source files, configs, requirements.txt. Backup dengan selamat ke GitHub."
+        },
+        {
+            "label": "🛡️ Ultra Safe Restore ContentAnalysis",
+            "type": "shell",
+            "command": "python",
+            "args": [
+                "ultra-safe-restore.py"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [],
+            "group": "build",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "new",
+                "showReuseMessage": true,
+                "clear": false
+            },
+            "detail": "Restore interaktif ke branch tertentu. Tanya branch terkini, paparkan semua branch dengan masa push, dan restore semua fail dengan selamat."
+        },
+        {
+            "label": "🚀 Start ContentAnalysis Server",
+            "type": "shell",
+            "command": "python",
+            "args": [
+                "start_server.py"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": "build",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "new",
+                "showReuseMessage": true,
+                "clear": false
+            },
+            "problemMatcher": [],
+            "detail": "Start ContentAnalysis API server untuk video/image analysis"
+        },
+        {
+            "label": "🧪 Test Video Upload",
+            "type": "shell",
+            "command": "python",
+            "args": [
+                "examples/test_upload_video.py"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": "test",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "new",
+                "showReuseMessage": true,
+                "clear": false
+            },
+            "problemMatcher": [],
+            "detail": "Test video upload functionality dengan interactive file selector"
+        },
+        {
+            "label": "🔄 Run Database Migration",
+            "type": "shell",
+            "command": "python",
+            "args": [
+                "migrate_to_snowflake.py",
+                "--apply"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": "build",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "new",
+                "showReuseMessage": true,
+                "clear": false
+            },
+            "problemMatcher": [],
+            "detail": "Apply database migration to support Snowflake IDs dan infinite re-analysis"
+        },
+        {
+            "label": "🐍 Install Python Dependencies",
+            "type": "shell",
+            "command": "pip",
+            "args": [
+                "install",
+                "-r",
+                "requirements.txt"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": "build",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "new",
+                "showReuseMessage": true,
+                "clear": false
+            },
+            "problemMatcher": [],
+            "detail": "Install semua Python dependencies dari requirements.txt"
+        },
+        {
+            "label": "🔍 Check Server Status",
+            "type": "shell",
+            "command": "python",
+            "args": [
+                "-c",
+                "import requests; print('✅ Server running' if requests.get('http://localhost:8088/health').status_code == 200 else '❌ Server not running')"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": "test",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "new",
+                "showReuseMessage": true,
+                "clear": false
+            },
+            "problemMatcher": [],
+            "detail": "Check sama ada ContentAnalysis server sedang running"
+        },
+        {
+            "label": "📊 Show API Documentation",
+            "type": "shell",
+            "command": "start",
+            "args": [
+                "http://localhost:8088/docs"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": "build",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "new",
+                "showReuseMessage": true,
+                "clear": false
+            },
+            "problemMatcher": [],
+            "detail": "Open FastAPI automatic documentation dalam browser"
+        },
+        {
+            "label": "🧪 Run All Tests",
+            "type": "shell",
+            "command": "python",
+            "args": [
+                "-m",
+                "pytest",
+                "tests/",
+                "-v"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": "test",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "new",
+                "showReuseMessage": true,
+                "clear": false
+            },
+            "problemMatcher": [],
+            "detail": "Run semua unit tests dengan pytest"
+        },
+        {
+            "label": "🔧 Setup Virtual Environment",
+            "type": "shell",
+            "command": "python",
+            "args": [
+                "-m",
+                "venv",
+                "venv"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": "build",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "new",
+                "showReuseMessage": true,
+                "clear": false
+            },
+            "problemMatcher": [],
+            "detail": "Create Python virtual environment untuk project ini"
+        },
+        {
+            "label": "⚡ Quick Start Stack",
+            "type": "shell",
+            "command": "echo",
+            "args": [
+                "Starting ContentAnalysis stack: Install dependencies -> Start server -> Test upload"
+            ],
+            "dependsOrder": "sequence",
+            "dependsOn": [
+                "🐍 Install Python Dependencies",
+                "🚀 Start ContentAnalysis Server"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": "build",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "new",
+                "showReuseMessage": true,
+                "clear": false
+            },
+            "problemMatcher": [],
+            "detail": "Quick start: Install dependencies and start server automatically"
+        },
+        {
+            "label": "📋 Check Project Status",
+            "type": "shell",
+            "command": "python",
+            "args": [
+                "-c",
+                "import os, sys; print('🐍 Python version:', sys.version.split()[0]); print('📁 Working directory:', os.getcwd()); print('📦 Requirements.txt exists:', os.path.exists('requirements.txt')); print('🗄️ Database config exists:', os.path.exists('config/database.ini')); print('🚀 Server script exists:', os.path.exists('start_server.py'))"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": "build",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "new",
+                "showReuseMessage": true,
+                "clear": false
+            },
+            "problemMatcher": [],
+            "detail": "Check project setup status dan dependencies"
+        }
+    ]
+}

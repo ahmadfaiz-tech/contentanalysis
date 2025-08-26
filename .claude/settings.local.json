@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//mnt/c/Users/Admin/Pictures/Screenshots/**)",
+      "Read(//mnt/d/Projects/nasi-project/**)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}

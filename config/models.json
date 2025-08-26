@@ -1,0 +1,80 @@
+{
+    "clip": {
+        "model_name": "ViT-B/32",
+        "device": "cuda",
+        "batch_size": 32,
+        "cache_dir": "./models/clip"
+    },
+    "resnet": {
+        "model_name": "resnet50",
+        "pretrained": true,
+        "num_classes": 1000,
+        "device": "cuda",
+        "cache_dir": "./models/resnet"
+    },
+    "video": {
+        "frame_rate": 1,
+        "max_frames": 100,
+        "keyframe_detection": true,
+        "min_scene_duration": 2.0,
+        "resize_dimensions": [224, 224]
+    },
+    "inference": {
+        "confidence_threshold": 0.15,
+        "max_labels": 10,
+        "enable_gpu": true,
+        "mixed_precision": false
+    },
+    "categories": {
+        "animals": ["cat", "dog", "bird", "fish", "horse", "elephant", "lion", "tiger", "animal", "pet", "wildlife"],
+        "people": ["person", "man", "woman", "child", "crowd", "athlete", "dancer", "face", "portrait", "human"],
+        "food": ["pizza", "burger", "salad", "cake", "coffee", "fruit", "vegetable", "meal", "cooking", "kitchen"],
+        "nature": ["mountain", "beach", "forest", "sunset", "lake", "waterfall", "desert", "outdoor", "landscape", "garden"],
+        "technology": ["computer", "phone", "car", "robot", "drone", "camera", "gadget", "device", "screen", "electronic"],
+        "sports": ["football", "basketball", "tennis", "swimming", "running", "gym", "yoga", "exercise", "fitness", "match"],
+        "art": ["painting", "sculpture", "drawing", "graffiti", "design", "architecture", "creative", "artistic", "museum"],
+        "fashion": ["clothing", "shoes", "jewelry", "makeup", "hairstyle", "accessories", "style", "outfit", "fashion"],
+        "travel": ["airport", "hotel", "landmark", "city", "countryside", "tourist", "vacation", "journey", "destination"],
+        "entertainment": ["movie", "music", "game", "concert", "theater", "festival", "dance", "performance", "show", "party", "social media", "fun"],
+        "business": ["office", "meeting", "presentation", "corporate", "professional", "work", "workplace", "business"],
+        "education": ["school", "classroom", "student", "teacher", "learning", "book", "education", "academic"],
+        "home": ["house", "room", "furniture", "interior", "decoration", "home", "family", "domestic"],
+        "motivation": ["inspire", "motivation", "success", "goals", "mindset", "determination", "achievement", "quotes", "inspiration", "self-improvement", "growth", "positive", "believe", "dream", "hustle", "grind"],
+        "lifestyle": ["lifestyle", "wellness", "health", "beauty", "self-care", "routine", "daily", "vlog", "personal"],
+        "comedy": ["funny", "humor", "laugh", "joke", "comedy", "prank", "meme", "hilarious", "amusing"],
+        "gaming": ["game", "gaming", "gameplay", "esports", "stream", "console", "pc", "mobile game", "video game"]
+    },
+    "custom_labels": [
+        "people having fun",
+        "entertainment content",
+        "social media video",
+        "outdoor activities",
+        "indoor activities",
+        "animals and pets",
+        "food and cooking",
+        "nature and landscape",
+        "technology and gadgets",
+        "sports and fitness",
+        "art and creativity",
+        "fashion and style",
+        "travel and adventure",
+        "music and dance",
+        "party and celebration",
+        "family and friends",
+        "business and work",
+        "education and learning",
+        "home and lifestyle",
+        "vehicles and transportation",
+        "buildings and architecture",
+        "motivational content",
+        "inspirational quotes",
+        "self improvement",
+        "personal development",
+        "success mindset",
+        "life coaching",
+        "positive vibes",
+        "hustle culture",
+        "goal setting",
+        "transformation story"
+    ]
+}

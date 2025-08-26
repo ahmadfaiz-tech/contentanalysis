@@ -1,0 +1,122 @@
+
+# Python specific
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+ENV/
+env.bak/
+venv.bak/
+
+# Distribution / packaging
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# PyInstaller
+*.manifest
+*.spec
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+.pytest_cache/
+cover/
+
+# ML/AI specific
+models/cache/
+models/downloads/
+*.pkl
+*.joblib
+*.h5
+*.hdf5
+*.model
+*.weights
+
+# Logs
+logs/
+*.log
+*.log.*
+
+# Temporary files
+temp/
+tmp/
+uploads/temp/
+*.tmp
+*.temp
+
+# Database
+*.db
+*.sqlite3
+*.db-journal
+
+# Config sensitive (but keep examples)
+.env
+config/local.py
+config/database.ini
+!config/database.ini.example
+
+# IDE files (exclude IDE settings, not project files)  
+.vscode/settings.json
+.vscode/launch.json
+.idea/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Large files
+*.zip
+*.tar.gz
+*.rar
+*.7z
+
+# IMPORTANT: DO NOT exclude these important files:
+# *.py - Keep Python source files
+# *.md - Keep documentation
+# *.txt - Keep requirements.txt, README.txt
+# *.json - Keep config files
+# *.yaml - Keep YAML config files
+# *.yml - Keep YAML files  
+# *.sql - Keep database schema
+# *.sh - Keep shell scripts
+# *.bat - Keep batch files
+# requirements.txt - Keep Python dependencies
+# setup.py - Keep setup script
+# Dockerfile - Keep Docker files
+# docker-compose.yml - Keep docker-compose
