@@ -491,6 +491,10 @@ class VideoAnalyzer:
         # Get dominant labels and actual detected content
         dominant_labels = self._get_dominant_labels(frame_analyses)
         
+        # Detect video mood and themes
+        video_mood = self._detect_video_mood(dominant_labels)
+        video_themes = self._extract_themes(dominant_labels)
+        
         # Build dynamic description based on ACTUAL detected content
         description_parts = []
         

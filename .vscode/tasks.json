@@ -48,10 +48,8 @@
         {
             "label": "🚀 Start ContentAnalysis Server",
             "type": "shell",
-            "command": "python",
-            "args": [
-                "start_server.py"
-            ],
+            "command": "./start_server.bat",
+            "args": [],
             "options": {
                 "cwd": "${workspaceFolder}"
             },

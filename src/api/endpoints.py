@@ -61,6 +61,8 @@ class AnalysisResponse(BaseModel):
     processing_time: float = 0.0
     metadata: Dict[str, Any] = {}
     summary: Optional[Dict[str, Any]] = None  # Added video summary
+    caption: Optional[str] = None  # Added image caption
+    malay_summary: Optional[str] = None  # Added Malay summary
     message: Optional[str] = None
     error: Optional[str] = None
 
@@ -231,6 +233,8 @@ async def analyze_image(
             category=results.get("category", "unknown"),
             processing_time=processing_time,
             metadata=results.get("metadata", {}),
+            caption=results.get("caption"),
+            malay_summary=results.get("malay_summary"),
             message="Image analysis completed successfully"
         )
         

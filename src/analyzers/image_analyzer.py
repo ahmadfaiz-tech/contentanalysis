@@ -89,6 +89,21 @@ class ImageAnalyzer:
             # Load ImageNet class labels
             self._load_imagenet_labels()
             
+            # Initialize BLIP model if available
+            if BLIP_AVAILABLE:
+                logger.info("Loading BLIP model for image captioning...")
+                self.models['blip'] = BlipForConditionalGeneration.from_pretrained(
+                    "Salesforce/blip-image-captioning-base"
+                )
+                self.processors['blip'] = BlipProcessor.from_pretrained(
+                    "Salesforce/blip-image-captioning-base"
+                )
+                self.models['blip'].to(self.device)
+                self.models['blip'].eval()
+                logger.success("BLIP model loaded successfully")
+            else:
+                logger.warning("BLIP not available, captions will be based on labels only")
+            
             logger.success("All models loaded successfully")
             
         except Exception as e:
@@ -96,21 +111,286 @@ class ImageAnalyzer:
             raise
             
     def _load_imagenet_labels(self):
-        """Load ImageNet class labels for ResNet"""
-        # Using a subset of common labels for demonstration
+        """Load ImageNet class labels for ResNet with extensive animal classification"""
         self.imagenet_labels = {
+            # Cats
             281: "tabby cat",
+            282: "tiger cat", 
+            283: "Persian cat",
+            284: "Siamese cat",
             285: "Egyptian cat",
-            254: "pug",
+            
+            # Dogs
+            151: "Chihuahua",
+            152: "Japanese spaniel",
+            153: "Maltese dog",
+            154: "Pekinese",
+            155: "Shih-Tzu",
+            156: "Blenheim spaniel", 
+            157: "papillon",
+            158: "toy terrier",
+            159: "Rhodesian ridgeback",
+            160: "Afghan hound",
+            161: "basset",
+            162: "beagle",
+            163: "bloodhound",
+            164: "bluetick",
+            165: "black-and-tan coonhound",
+            166: "Walker hound",
+            167: "English foxhound",
+            168: "redbone",
+            169: "borzoi",
+            170: "Irish wolfhound",
+            171: "Italian greyhound",
+            172: "whippet",
+            173: "Ibizan hound",
+            174: "Norwegian elkhound",
+            175: "otterhound",
+            176: "Saluki",
+            177: "Scottish deerhound",
+            178: "Weimaraner",
+            179: "Staffordshire bullterrier",
+            180: "American Staffordshire terrier",
+            181: "Bedlington terrier",
+            182: "Border terrier",
+            183: "Kerry blue terrier",
+            184: "Irish terrier",
+            185: "Norfolk terrier",
+            186: "Norwich terrier",
+            187: "Yorkshire terrier",
+            188: "wire-haired fox terrier",
+            189: "Lakeland terrier",
+            190: "Sealyham terrier",
+            191: "Airedale",
+            192: "cairn",
+            193: "Australian terrier",
+            194: "Dandie Dinmont",
+            195: "Boston bull",
+            196: "miniature schnauzer",
+            197: "giant schnauzer",
+            198: "standard schnauzer",
+            199: "Scotch terrier",
+            200: "Tibetan terrier",
+            201: "silky terrier",
+            202: "soft-coated wheaten terrier",
+            203: "West Highland white terrier",
+            204: "Lhasa",
+            205: "flat-coated retriever",
+            206: "curly-coated retriever",
             207: "golden retriever",
+            208: "Labrador retriever",
+            209: "Chesapeake Bay retriever",
+            210: "German short-haired pointer",
+            211: "vizsla",
+            212: "English setter",
+            213: "Irish setter",
+            214: "Gordon setter",
+            215: "Brittany spaniel",
+            216: "clumber",
+            217: "English springer",
+            218: "Welsh springer spaniel",
+            219: "cocker spaniel",
+            220: "Sussex spaniel",
+            221: "Irish water spaniel",
+            222: "kuvasz",
+            223: "schipperke",
+            224: "groenendael",
+            225: "malinois",
+            226: "briard",
+            227: "kelpie",
+            228: "komondor",
+            229: "Old English sheepdog",
+            230: "Shetland sheepdog",
+            231: "collie",
+            232: "Border collie",
+            233: "Bouvier des Flandres",
+            234: "Rottweiler",
+            235: "German shepherd",
+            236: "Doberman",
+            237: "miniature pinscher",
+            238: "Greater Swiss Mountain dog",
+            239: "Bernese mountain dog",
+            240: "Appenzeller",
+            241: "EntleBucher",
+            242: "boxer",
+            243: "bull mastiff",
+            244: "Tibetan mastiff",
+            245: "French bulldog",
+            246: "Great Dane",
+            247: "Saint Bernard",
+            248: "Eskimo dog",
+            249: "malamute",
+            250: "Siberian husky",
+            251: "dalmatian",
+            252: "affenpinscher",
+            253: "basenji",
+            254: "pug",
+            255: "Leonberg",
+            256: "Newfoundland",
+            257: "Great Pyrenees",
+            258: "Samoyed",
+            259: "Pomeranian",
+            260: "chow",
+            261: "keeshond",
+            262: "Brabancon griffon",
+            263: "Pembroke",
+            264: "Cardigan",
+            265: "toy poodle",
+            266: "miniature poodle", 
+            267: "standard poodle",
+            268: "Mexican hairless",
+            269: "timber wolf",
+            270: "white wolf",
+            271: "red wolf",
+            272: "coyote",
+            273: "dingo",
+            274: "dhole",
+            275: "African hunting dog",
+            276: "hyena",
+            277: "red fox",
+            278: "kit fox",
+            279: "Arctic fox",
+            280: "grey fox",
+            
+            # Wild Animals
+            286: "lynx",
+            287: "leopard",
+            288: "snow leopard", 
+            289: "jaguar",
+            290: "lion",
+            291: "tiger",
+            292: "cheetah",
+            293: "brown bear",
+            294: "American black bear",
+            295: "ice bear",
+            296: "sloth bear",
+            297: "mongoose",
+            298: "meerkat", 
+            299: "tiger beetle",
+            300: "ladybug",
+            
+            # Primates
+            365: "chimpanzee",
+            366: "gibbon", 
+            367: "siamang",
+            368: "guenon",
+            369: "patas",
+            370: "baboon",
+            371: "macaque",
+            372: "langur",
+            373: "colobus",
+            374: "proboscis monkey",
+            375: "marmoset",
+            376: "capuchin",
+            377: "howler monkey",
+            378: "titi",
+            379: "spider monkey",
+            380: "squirrel monkey",
+            381: "Madagascar cat",
+            382: "indri",
+            
+            # Marine Life
+            0: "tench",
+            1: "goldfish",
+            2: "great white shark",
+            3: "tiger shark",
+            4: "hammerhead",
+            5: "electric ray",
+            6: "stingray",
+            7: "cock",
+            8: "hen",
+            9: "ostrich",
+            10: "brambling",
+            11: "goldfinch",
+            12: "house finch",
+            13: "junco",
+            14: "indigo bunting",
+            15: "robin",
+            16: "bulbul",
+            17: "jay",
+            18: "magpie",
+            19: "chickadee",
+            20: "water ouzel",
+            21: "kite",
+            22: "bald eagle",
+            23: "vulture",
+            24: "great grey owl",
+            
+            # Farm Animals
+            345: "pig",
+            346: "wild boar", 
+            347: "warthog",
+            348: "hippopotamus",
+            349: "ox",
+            350: "water buffalo",
+            351: "bison",
+            
+            # Other Animals
+            383: "porcupine",
+            384: "fox squirrel",
+            385: "marmot",
+            386: "beaver",
+            387: "guinea pig",
+            388: "sorrel",
+            389: "zebra",
+            390: "hog",
+            391: "wild boar",
+            392: "warthog",
+            393: "hippopotamus",
+            
+            # Insects & Small Creatures
+            394: "bee",
+            395: "ant",
+            396: "grasshopper",
+            397: "cricket",
+            
+            # Reptiles & Amphibians
+            31: "bullfrog",
+            32: "tree frog",
+            33: "tailed frog",
+            34: "loggerhead",
+            35: "leatherback turtle", 
+            36: "mud turtle",
+            37: "terrapin",
+            38: "box turtle",
+            39: "banded gecko",
+            40: "common iguana",
+            41: "American chameleon",
+            42: "whiptail",
+            43: "agama",
+            44: "frilled lizard",
+            45: "alligator lizard",
+            46: "Gila monster",
+            47: "green lizard",
+            48: "African chameleon",
+            49: "Komodo dragon",
+            50: "African crocodile",
+            51: "American alligator",
+            52: "triceratops",
+            53: "thunder snake",
+            54: "ringneck snake",
+            55: "hognose snake",
+            56: "green snake",
+            57: "king snake",
+            58: "garter snake",
+            59: "water snake",
+            60: "vine snake",
+            61: "night snake",
+            62: "boa constrictor",
+            63: "rock python",
+            64: "Indian cobra",
+            65: "green mamba",
+            66: "sea snake",
+            67: "horned viper",
+            68: "diamondback",
+            69: "sidewinder",
+            
+            # Non-animal items (keep some for context)
             928: "ice cream",
             963: "pizza",
             109: "brain coral",
             973: "coral reef",
-            980: "volcano",
-            0: "tench",
-            1: "goldfish",
-            2: "great white shark"
+            980: "volcano"
         }
         
     def analyze_image(self, image_path: str) -> Dict[str, Any]:
@@ -152,6 +432,10 @@ class ImageAnalyzer:
         # Categorize content
         category = self._determine_category(labels)
         
+        # Generate image caption and Malay summary
+        caption = self._generate_caption(image) if BLIP_AVAILABLE else None
+        malay_summary = self._generate_malay_summary(labels, caption, category)
+        
         processing_time = time.time() - start_time
         
         return {
@@ -161,6 +445,8 @@ class ImageAnalyzer:
             "feature_vector": feature_vector.tolist(),
             "metadata": metadata,
             "category": category,
+            "caption": caption,
+            "malay_summary": malay_summary,
             "processing_time": processing_time,
             "clip_results": clip_results,
             "resnet_results": resnet_results
@@ -377,6 +663,299 @@ class ImageAnalyzer:
         similarity = np.dot(features1, features2) / (np.linalg.norm(features1) * np.linalg.norm(features2))
         
         return float(similarity)
+    
+    def _generate_caption(self, image: Image.Image) -> str:
+        """Generate image caption using BLIP model"""
+        try:
+            # Prepare image for BLIP
+            inputs = self.processors['blip'](image, return_tensors="pt").to(self.device)
+            
+            # Generate caption
+            with torch.no_grad():
+                output = self.models['blip'].generate(**inputs, max_length=50, num_beams=5)
+                caption = self.processors['blip'].decode(output[0], skip_special_tokens=True)
+            
+            return caption
+            
+        except Exception as e:
+            logger.error(f"Caption generation failed: {e}")
+            return ""
+    
+    def _generate_malay_summary(self, labels: dict, caption: str = None, category: str = "other") -> str:
+        """Generate comprehensive Malay summary based on detected category and content"""
+        try:
+            # First, analyze the caption to identify the main subject
+            main_subject = self._identify_main_subject(caption)
+            
+            # Generate summary based on category and main subject
+            if category == "animals":
+                return self._generate_animal_summary(labels, caption, main_subject)
+            elif category == "people":
+                return self._generate_people_summary(labels, caption, main_subject)
+            elif category == "education":
+                return self._generate_education_summary(labels, caption, main_subject)
+            elif category == "food":
+                return self._generate_food_summary(labels, caption, main_subject)
+            elif category == "nature":
+                return self._generate_nature_summary(labels, caption, main_subject)
+            elif category == "technology":
+                return self._generate_technology_summary(labels, caption, main_subject)
+            else:
+                return self._generate_general_summary(labels, caption, main_subject, category)
+            
+        except Exception as e:
+            logger.error(f"Malay summary generation failed: {e}")
+            return "Analisis gambar telah selesai tetapi ringkasan tidak dapat dijana."
+    
+    def _identify_main_subject(self, caption: str = None) -> dict:
+        """Identify the main subject from BLIP caption"""
+        subject_info = {
+            "type": "unknown",
+            "subject": None,
+            "action": None,
+            "location": None
+        }
+        
+        if not caption:
+            return subject_info
+            
+        caption_lower = caption.lower()
+        
+        # Identify human subjects
+        human_indicators = ["man", "woman", "person", "people", "child", "boy", "girl", "baby"]
+        for indicator in human_indicators:
+            if indicator in caption_lower:
+                subject_info["type"] = "human"
+                if "man" in caption_lower:
+                    subject_info["subject"] = "lelaki"
+                elif "woman" in caption_lower:
+                    subject_info["subject"] = "perempuan"  
+                elif "child" in caption_lower or "boy" in caption_lower or "girl" in caption_lower:
+                    subject_info["subject"] = "kanak-kanak"
+                else:
+                    subject_info["subject"] = "orang"
+                break
+        
+        # Identify animal subjects
+        if subject_info["type"] == "unknown":
+            animal_indicators = ["dog", "cat", "bird", "horse", "cow", "pig", "sheep", "tiger", "lion", "elephant"]
+            for animal in animal_indicators:
+                if animal in caption_lower:
+                    subject_info["type"] = "animal"
+                    subject_info["subject"] = self._translate_animal(animal)
+                    break
+        
+        # Identify actions
+        actions = {
+            "holding": "memegang", "sitting": "duduk", "standing": "berdiri",
+            "walking": "berjalan", "running": "berlari", "playing": "bermain",
+            "eating": "makan", "drinking": "minum", "reading": "membaca",
+            "looking": "melihat", "smiling": "tersenyum"
+        }
+        for eng_action, malay_action in actions.items():
+            if eng_action in caption_lower:
+                subject_info["action"] = malay_action
+                break
+        
+        # Identify locations
+        locations = {
+            "park": "taman", "building": "bangunan", "house": "rumah",
+            "street": "jalan", "beach": "pantai", "forest": "hutan",
+            "room": "bilik", "kitchen": "dapur", "garden": "taman"
+        }
+        for eng_location, malay_location in locations.items():
+            if eng_location in caption_lower:
+                subject_info["location"] = malay_location
+                break
+                
+        return subject_info
+    
+    def _translate_animal(self, animal: str) -> str:
+        """Translate animal names to Malay"""
+        animal_translations = {
+            "dog": "anjing", "cat": "kucing", "bird": "burung", "horse": "kuda",
+            "cow": "lembu", "pig": "babi", "sheep": "biri-biri", "tiger": "harimau",
+            "lion": "singa", "elephant": "gajah", "monkey": "monyet",
+            "fish": "ikan", "rabbit": "arnab", "duck": "itik"
+        }
+        return animal_translations.get(animal.lower(), animal)
+    
+    def _generate_animal_summary(self, labels: dict, caption: str, main_subject: dict) -> str:
+        """Generate summary for animal category"""
+        parts = []
+        
+        # Check if we have specific animal detection
+        specific_animals = []
+        for label, confidence in labels.items():
+            if any(animal in label.lower() for animal in ["cat", "dog", "bird", "horse", "tiger", "lion"]):
+                if confidence > 0.3:
+                    specific_animals.append((label, confidence))
+        
+        if specific_animals:
+            # Sort by confidence
+            specific_animals.sort(key=lambda x: x[1], reverse=True)
+            best_animal = specific_animals[0][0]
+            confidence = specific_animals[0][1]
+            
+            translated_animal = self._translate_animal(best_animal)
+            
+            if confidence > 0.6:
+                parts.append(f"Dalam gambar ini terdapat seekor {translated_animal}")
+            else:
+                parts.append(f"Gambar ini menunjukkan seekor {translated_animal}")
+        else:
+            parts.append("Gambar ini menunjukkan haiwan")
+        
+        # Add action and location from caption
+        if main_subject["action"]:
+            parts.append(f"yang sedang {main_subject['action']}")
+        if main_subject["location"]:
+            parts.append(f"di {main_subject['location']}")
+            
+        return ". ".join(parts) + "."
+    
+    def _generate_people_summary(self, labels: dict, caption: str, main_subject: dict) -> str:
+        """Generate summary for people category"""
+        parts = []
+        
+        if main_subject["subject"]:
+            parts.append(f"Dalam gambar ini terdapat seorang {main_subject['subject']}")
+        else:
+            parts.append("Gambar ini menunjukkan manusia")
+        
+        # Add action
+        if main_subject["action"]:
+            parts.append(f"yang sedang {main_subject['action']}")
+        
+        # Add object being held or interacted with
+        if caption:
+            if "book" in caption.lower():
+                parts.append("buku")
+            elif "phone" in caption.lower():
+                parts.append("telefon")
+            elif "cup" in caption.lower():
+                parts.append("cawan")
+        
+        # Add location
+        if main_subject["location"]:
+            parts.append(f"di hadapan {main_subject['location']}")
+            
+        return ". ".join(parts) + "."
+    
+    def _generate_education_summary(self, labels: dict, caption: str, main_subject: dict) -> str:
+        """Generate summary for education category"""
+        parts = []
+        
+        if main_subject["type"] == "human":
+            if main_subject["subject"]:
+                parts.append(f"Gambar ini menunjukkan seorang {main_subject['subject']}")
+            else:
+                parts.append("Gambar ini menunjukkan seseorang")
+                
+            # Educational context
+            if caption:
+                if "book" in caption.lower():
+                    parts.append("dengan buku")
+                elif "reading" in caption.lower():
+                    parts.append("yang sedang membaca")
+                elif "studying" in caption.lower():
+                    parts.append("yang sedang belajar")
+            
+            parts.append("dalam konteks pembelajaran atau pendidikan")
+        else:
+            parts.append("Gambar ini berkaitan dengan aktiviti pendidikan dan pembelajaran")
+            
+        return ". ".join(parts) + "."
+    
+    def _generate_food_summary(self, labels: dict, caption: str, main_subject: dict) -> str:
+        """Generate summary for food category"""
+        parts = ["Gambar ini menunjukkan makanan"]
+        
+        if caption:
+            if "pizza" in caption.lower():
+                parts[0] = "Gambar ini menunjukkan pizza"
+            elif "burger" in caption.lower():
+                parts[0] = "Gambar ini menunjukkan burger"
+            elif "cake" in caption.lower():
+                parts[0] = "Gambar ini menunjukkan kek"
+        
+        return ". ".join(parts) + "."
+    
+    def _generate_nature_summary(self, labels: dict, caption: str, main_subject: dict) -> str:
+        """Generate summary for nature category"""
+        parts = ["Gambar ini menunjukkan pemandangan alam"]
+        
+        if caption:
+            if "mountain" in caption.lower():
+                parts[0] = "Gambar ini menunjukkan gunung"
+            elif "beach" in caption.lower():
+                parts[0] = "Gambar ini menunjukkan pantai"
+            elif "forest" in caption.lower():
+                parts[0] = "Gambar ini menunjukkan hutan"
+            elif "lake" in caption.lower():
+                parts[0] = "Gambar ini menunjukkan tasik"
+        
+        return ". ".join(parts) + "."
+    
+    def _generate_technology_summary(self, labels: dict, caption: str, main_subject: dict) -> str:
+        """Generate summary for technology category"""
+        parts = ["Gambar ini menunjukkan teknologi atau gadget"]
+        
+        if caption:
+            if "phone" in caption.lower():
+                parts[0] = "Gambar ini menunjukkan telefon"
+            elif "computer" in caption.lower():
+                parts[0] = "Gambar ini menunjukkan komputer"
+            elif "car" in caption.lower():
+                parts[0] = "Gambar ini menunjukkan kereta"
+        
+        return ". ".join(parts) + "."
+    
+    def _generate_general_summary(self, labels: dict, caption: str, main_subject: dict, category: str) -> str:
+        """Generate summary for other categories"""
+        if main_subject["type"] == "human":
+            if main_subject["subject"]:
+                summary = f"Gambar ini menunjukkan seorang {main_subject['subject']}"
+            else:
+                summary = "Gambar ini menunjukkan seseorang"
+                
+            if main_subject["action"]:
+                summary += f" yang sedang {main_subject['action']}"
+                
+        elif main_subject["type"] == "animal":
+            if main_subject["subject"]:
+                summary = f"Gambar ini menunjukkan seekor {main_subject['subject']}"
+            else:
+                summary = "Gambar ini menunjukkan haiwan"
+        else:
+            # Generic based on caption
+            if caption and len(caption) > 5:
+                summary = f"Gambar ini menunjukkan {self._simple_caption_translate(caption)}"
+            else:
+                summary = "Gambar ini menunjukkan pelbagai objek dan elemen visual"
+        
+        return summary + "."
+    
+    def _simple_caption_translate(self, caption: str) -> str:
+        """Simple translation of key caption elements"""
+        if not caption:
+            return "kandungan visual"
+            
+        # Key translations
+        caption_lower = caption.lower()
+        if "man" in caption_lower and "book" in caption_lower:
+            return "seorang lelaki dengan buku"
+        elif "woman" in caption_lower:
+            return "seorang perempuan"
+        elif "child" in caption_lower:
+            return "seorang kanak-kanak"
+        elif "dog" in caption_lower:
+            return "seekor anjing"
+        elif "cat" in caption_lower:
+            return "seekor kucing"
+        else:
+            return "kandungan yang menarik"
+    
 
 
 if __name__ == "__main__":
