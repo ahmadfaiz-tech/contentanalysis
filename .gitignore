@@ -111,7 +111,7 @@ desktop.ini
 # *.md - Keep documentation
 # *.txt - Keep requirements.txt, README.txt
 # *.json - Keep config files
-# *.yaml - Keep YAML config files
+# *.yaml - Keep YAML configs
 # *.yml - Keep YAML files  
 # *.sql - Keep database schema
 # *.sh - Keep shell scripts

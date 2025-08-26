@@ -248,7 +248,7 @@ desktop.ini
 # *.md - Keep documentation
 # *.txt - Keep requirements.txt, README.txt
 # *.json - Keep config files
-# *.yaml - Keep YAML config files
+# *.yaml - Keep YAML configs
 # *.yml - Keep YAML files  
 # *.sql - Keep database schema
 # *.sh - Keep shell scripts
@@ -342,25 +342,37 @@ def backup_current_state_safely():
         raise
 
 def prompt_for_commit_title():
-    """Prompt user untuk title commit"""
-    # Check if running in interactive environment
-    if not sys.stdin.isatty():
-        Logger.warning('⚠️  Running in non-interactive mode, menggunakan default title...')
-        return 'Update ContentAnalysis project files'
-    
-    print(f"\n{Colors.CYAN}{Colors.BRIGHT}📝 Masukkan title untuk commit message:{Colors.RESET}")
-    print(f"{Colors.YELLOW}Contoh: 'fix server crash', 'add video analysis', 'update database schema'{Colors.RESET}")
-    print(f"{Colors.BLUE}Title: {Colors.RESET}", end="")
-    
+    """Prompt user untuk title commit dengan handling yang lebih baik untuk Windows"""
     try:
-        title = input().strip()
-        if title:
-            return title
-        else:
-            Logger.warning('⚠️  Title kosong, menggunakan default title...')
+        # Check if running in interactive environment
+        if not sys.stdin.isatty():
+            Logger.warning('⚠️  Running in non-interactive mode, menggunakan default title...')
             return 'Update ContentAnalysis project files'
-    except (KeyboardInterrupt, EOFError):
-        Logger.warning('\n⚠️  Operation cancelled or no input available, menggunakan default title...')
+        
+        print(f"\n{Colors.CYAN}{Colors.BRIGHT}📝 Masukkan title untuk commit message:{Colors.RESET}")
+        print(f"{Colors.YELLOW}Contoh: 'fix server crash', 'add video analysis', 'update database schema'{Colors.RESET}")
+        print(f"{Colors.BLUE}Title: {Colors.RESET}", end="")
+        
+        # Flush stdout to ensure prompt is displayed
+        sys.stdout.flush()
+        
+        # Try to get input with better error handling
+        try:
+            title = input().strip()
+            if title:
+                return title
+            else:
+                Logger.warning('⚠️  Title kosong, menggunakan default title...')
+                return 'Update ContentAnalysis project files'
+        except (KeyboardInterrupt, EOFError):
+            Logger.warning('\n⚠️  Operation cancelled or no input available, menggunakan default title...')
+            return 'Update ContentAnalysis project files'
+        except Exception as e:
+            Logger.warning(f'⚠️  Input error: {str(e)}, menggunakan default title...')
+            return 'Update ContentAnalysis project files'
+            
+    except Exception as e:
+        Logger.warning(f'⚠️  Prompt error: {str(e)}, menggunakan default title...')
         return 'Update ContentAnalysis project files'
 
 def commit_and_push():
@@ -462,8 +474,20 @@ def main():
         Logger.success('✅ Source code, configs, requirements.txt are SAFE')
         Logger.warning('⚠️  Only cache and log files are excluded')
         
+        # Wait for user input before closing
+        print(f"\n{Colors.CYAN}Press Enter to close...{Colors.RESET}")
+        try:
+            input()
+        except:
+            pass
+        
     except Exception as e:
         Logger.error(f'\n💥 Safe backup failed: {str(e)}')
+        print(f"\n{Colors.CYAN}Press Enter to close...{Colors.RESET}")
+        try:
+            input()
+        except:
+            pass
         sys.exit(1)
 
 if __name__ == "__main__":
