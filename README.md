@@ -26,6 +26,7 @@ source venv/bin/activate  # Linux/Mac
 # Install dependencies
 pip install -r requirements.txt
 
+taik
 # Configure database (edit config/database.ini)
 python src/main.py setup
 
