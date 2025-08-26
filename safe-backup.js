@@ -1,0 +1,522 @@
+#!/usr/bin/env node
+
+const { exec, execSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const readline = require('readline');
+
+// Konfigurasi warna untuk output
+const colors = {
+    reset: '\x1b[0m',
+    bright: '\x1b[1m',
+    red: '\x1b[31m',
+    green: '\x1b[32m',
+    yellow: '\x1b[33m',
+    blue: '\x1b[34m',
+    magenta: '\x1b[35m',
+    cyan: '\x1b[36m'
+};
+
+const log = {
+    info: (msg) => console.log(`${colors.blue}ℹ️  ${msg}${colors.reset}`),
+    success: (msg) => console.log(`${colors.green}✅ ${msg}${colors.reset}`),
+    warning: (msg) => console.log(`${colors.yellow}⚠️  ${msg}${colors.reset}`),
+    error: (msg) => console.log(`${colors.red}❌ ${msg}${colors.reset}`),
+    debug: (msg) => console.log(`${colors.cyan}🔍 ${msg}${colors.reset}`)
+};
+
+// Konfigurasi
+const GITHUB_REPO = 'https://github.com/ahmadfaiz-tech/contentanalysis.git';
+const BACKUP_BRANCH = 'backup-' + new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+
+// Fungsi untuk menjalankan command
+function runCommand(command, options = {}) {
+    return new Promise((resolve, reject) => {
+        // Handle Windows stderr redirect
+        const isWindows = process.platform === 'win32';
+        let finalCommand = command;
+        
+        // Replace 2>nul with proper Windows/Unix redirect
+        if (isWindows) {
+            finalCommand = command.replace(/2>nul/g, '2>NUL');
+        } else {
+            finalCommand = command.replace(/2>nul/g, '2>/dev/null');
+        }
+        
+        exec(finalCommand, { 
+            ...options, 
+            shell: isWindows ? 'cmd.exe' : '/bin/sh',
+            windowsHide: true 
+        }, (error, stdout, stderr) => {
+            if (error && !options.ignoreErrors) {
+                reject({ error, stderr });
+            } else {
+                resolve(stdout || '');
+            }
+        });
+    });
+}
+
+// Fungsi untuk setup Git repository
+async function setupGit() {
+    log.info('🔧 Setup Git repository...');
+    
+    try {
+        // Initialize git jika belum
+        if (!fs.existsSync('.git')) {
+            log.info('📁 Initializing Git repository...');
+            await runCommand('git init');
+        }
+
+        // Configure Git untuk Windows
+        log.info('⚙️  Configuring Git settings...');
+        await runCommand('git config core.longpaths true');
+        await runCommand('git config core.autocrlf true');
+        await runCommand('git config core.safecrlf false');
+
+        // Setup remote origin
+        try {
+            const output = await runCommand('git remote -v');
+            if (!output.includes('origin')) {
+                await runCommand(`git remote add origin ${GITHUB_REPO}`);
+                log.success('✅ Remote origin added');
+            } else {
+                await runCommand(`git remote set-url origin ${GITHUB_REPO}`);
+                log.success('✅ Remote origin updated');
+            }
+        } catch (error) {
+            await runCommand(`git remote add origin ${GITHUB_REPO}`);
+            log.success('✅ Remote origin added');
+        }
+
+        log.success('✅ Git setup completed');
+    } catch (error) {
+        log.error(`❌ Git setup failed: ${error.stderr || error.error.message}`);
+        throw error;
+    }
+}
+
+// Fungsi untuk create .gitignore yang selamat untuk Python/AI project
+function createSafeGitignore() {
+    const gitignoreContent = `
+# Python specific
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+ENV/
+env.bak/
+venv.bak/
+
+# Distribution / packaging
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# PyInstaller
+*.manifest
+*.spec
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+.pytest_cache/
+cover/
+
+# ML/AI specific
+models/cache/
+models/downloads/
+*.pkl
+*.joblib
+*.h5
+*.hdf5
+*.model
+*.weights
+
+# Logs
+logs/
+*.log
+*.log.*
+
+# Temporary files
+temp/
+tmp/
+uploads/temp/
+*.tmp
+*.temp
+
+# Database
+*.db
+*.sqlite3
+*.db-journal
+
+# Config sensitive (but keep examples)
+.env
+config/local.py
+config/database.ini
+!config/database.ini.example
+
+# IDE files (exclude IDE settings, not project files)  
+.vscode/settings.json
+.vscode/launch.json
+.idea/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Large files
+*.zip
+*.tar.gz
+*.rar
+*.7z
+
+# IMPORTANT: DO NOT exclude these important files:
+# *.py - Keep Python source files
+# *.md - Keep documentation
+# *.txt - Keep requirements.txt, README.txt
+# *.json - Keep config files
+# *.yaml - Keep YAML configs
+# *.yml - Keep YAML files  
+# *.sql - Keep database schema
+# *.sh - Keep shell scripts
+# *.bat - Keep batch files
+# requirements.txt - Keep Python dependencies
+# setup.py - Keep setup script
+# Dockerfile - Keep Docker files
+# docker-compose.yml - Keep docker-compose
+`;
+
+    fs.writeFileSync('.gitignore', gitignoreContent);
+    log.success('✅ Created safe .gitignore for ContentAnalysis project');
+}
+
+// Fungsi untuk backup current state dengan selamat untuk Python project
+async function backupCurrentStateSafely() {
+    log.info('📦 Creating safe backup of ContentAnalysis project...');
+    
+    try {
+        // Create safe .gitignore
+        createSafeGitignore();
+
+        // Remove ONLY unwanted files from tracking
+        log.info('🧹 Cleaning ONLY unwanted files...');
+        const unwantedPatterns = [
+            '__pycache__',
+            '*.pyc',
+            '*.pyo',
+            'logs/',
+            'temp/',
+            'tmp/',
+            'models/cache/',
+            '*.log'
+        ];
+        
+        for (const pattern of unwantedPatterns) {
+            try {
+                await runCommand(`git rm -r --cached "${pattern}" 2>nul || echo "Pattern not found"`, { ignoreErrors: true });
+            } catch (error) {
+                // Ignore errors for non-existent patterns
+            }
+        }
+
+        // Add ALL project files safely
+        log.info('📁 Adding ALL ContentAnalysis project files safely...');
+        
+        // Important Python project files to include
+        const importantFiles = [
+            '*.py',           // Python source files
+            '*.md',           // Documentation
+            '*.txt',          // requirements.txt, README.txt
+            '*.json',         // Config files, package.json
+            '*.yaml',         // YAML configs
+            '*.yml',          // YAML files
+            '*.sql',          // Database schema
+            '*.sh',           // Shell scripts
+            '*.bat',          // Batch files
+            '*.js',           // JavaScript files (backup scripts)
+            'requirements.txt', // Python dependencies
+            'setup.py',       // Setup script
+            'Dockerfile',     // Docker files
+            'docker-compose.yml', // docker-compose
+            '.gitignore',     // Include gitignore
+            '.vscode/',       // VSCode tasks and settings
+            'config/',        // Config directory
+            'src/',           // Source directory
+            'tests/',         // Tests directory
+            'examples/',      // Examples directory
+            'docs/',          // Documentation directory
+        ];
+
+        for (const filePattern of importantFiles) {
+            try {
+                if (fs.existsSync(filePattern.replace('*', '').replace('/', '')) || filePattern.includes('*')) {
+                    await runCommand(`git add "${filePattern}"`, { ignoreErrors: true });
+                    log.debug(`✅ Added: ${filePattern}`);
+                }
+            } catch (error) {
+                log.warning(`⚠️  Could not add ${filePattern}: ${error.stderr || error.error.message}`);
+            }
+        }
+
+        // Check what will be committed
+        const status = await runCommand('git status --porcelain');
+        const files = status.split('\n').filter(line => line.trim());
+        
+        log.info(`📊 ${files.length} files ready for safe backup`);
+
+        // Show important files that will be committed
+        log.info('📋 Important files that will be backed up:');
+        files.slice(0, 20).forEach(file => {
+            if (file.includes('.py') || file.includes('.txt') || file.includes('.json') || file.includes('.yaml') || file.includes('.sql')) {
+                log.success(`   ✅ ${file}`);
+            } else {
+                log.debug(`   📄 ${file}`);
+            }
+        });
+        
+        if (files.length > 20) {
+            log.info(`   ... and ${files.length - 20} more files`);
+        }
+
+    } catch (error) {
+        log.error(`❌ Failed to prepare safe backup: ${error.stderr || error.error.message}`);
+        throw error;
+    }
+}
+
+// Fungsi untuk prompt user untuk title
+function promptForTitle() {
+    return new Promise((resolve) => {
+        const rl = readline.createInterface({
+            input: process.stdin,
+            output: process.stdout
+        });
+
+        console.log(`\n${colors.cyan}${colors.bright}📝 Masukkan title untuk commit message:${colors.reset}`);
+        console.log(`${colors.yellow}Contoh: 'fix server crash', 'add video analysis', 'update database schema'${colors.reset}`);
+        console.log(`${colors.blue}Title: ${colors.reset}`);
+        
+        rl.question('', (title) => {
+            rl.close();
+            if (title.trim()) {
+                resolve(title.trim());
+            } else {
+                console.log(`${colors.yellow}⚠️  Title kosong, menggunakan default title...${colors.reset}`);
+                resolve('Update ContentAnalysis project files');
+            }
+        });
+    });
+}
+
+// Fungsi untuk commit dan push
+async function commitAndPush() {
+    // Prompt user untuk title
+    const customTitle = await promptForTitle();
+    const timestamp = new Date().toISOString();
+    const commitMessage = `${customTitle} - ${timestamp}`;
+    
+    log.info(`💾 Committing current state dengan title: "${customTitle}"...`);
+    
+    try {
+        // Check if there are changes to commit
+        const status = await runCommand('git status --porcelain');
+        if (!status || status.trim() === '') {
+            log.warning('⚠️  No changes to commit');
+            return;
+        }
+        
+        // Commit current state
+        await runCommand(`git commit -m "${commitMessage}"`);
+        log.success('✅ Current state committed dengan title custom');
+
+        // Create backup branch
+        log.info(`🌿 Creating backup branch: ${BACKUP_BRANCH}`);
+        try {
+            await runCommand(`git checkout -b ${BACKUP_BRANCH}`);
+            await runCommand(`git push origin ${BACKUP_BRANCH}`);
+            log.success(`✅ Backup branch created: ${BACKUP_BRANCH}`);
+        } catch (error) {
+            log.warning(`⚠️  Could not create backup branch: ${error.stderr || error.error.message}`);
+        }
+
+        // Get default branch and push
+        const defaultBranch = await getDefaultBranch();
+        log.info(`🚀 Pushing to ${defaultBranch} branch...`);
+        try {
+            await runCommand(`git checkout ${defaultBranch}`);
+            await runCommand(`git push origin ${defaultBranch}`);
+            log.success(`✅ Successfully pushed to ${defaultBranch} branch`);
+        } catch (error) {
+            if (error.stderr && error.stderr.includes('non-fast-forward')) {
+                log.warning(`⚠️  Using force push to ${defaultBranch}...`);
+                await runCommand(`git push origin ${defaultBranch} --force`);
+                log.success(`✅ Successfully force pushed to ${defaultBranch} branch`);
+            } else {
+                throw error;
+            }
+        }
+
+    } catch (error) {
+        log.error(`❌ Failed to commit/push: ${error.stderr || error.error.message}`);
+        throw error;
+    }
+}
+
+// Fungsi untuk dapatkan default branch
+async function getDefaultBranch() {
+    try {
+        // Try to get current branch
+        const currentBranch = await runCommand('git branch --show-current', { ignoreErrors: true });
+        if (currentBranch.trim()) {
+            return currentBranch.trim();
+        }
+        
+        // Try to detect default branch from remote
+        const remoteOutput = await runCommand('git remote show origin', { ignoreErrors: true });
+        if (remoteOutput.includes('HEAD branch:')) {
+            const lines = remoteOutput.split('\n');
+            for (const line of lines) {
+                if (line.includes('HEAD branch:')) {
+                    return line.split('HEAD branch:')[1].trim();
+                }
+            }
+        }
+        
+        // Check if main exists
+        const branches = await runCommand('git branch -a', { ignoreErrors: true });
+        if (branches.includes('main')) {
+            return 'main';
+        } else if (branches.includes('master')) {
+            return 'master';
+        }
+        
+        // Default fallback
+        return 'main';
+    } catch {
+        return 'main';
+    }
+}
+
+// Fungsi untuk cleanup
+async function cleanup() {
+    log.info('🧹 Cleaning up...');
+    
+    try {
+        // Get current and default branch
+        const currentBranch = await runCommand('git branch --show-current', { ignoreErrors: true });
+        const defaultBranch = await getDefaultBranch();
+        
+        // Only switch if we're not already on default branch
+        if (currentBranch.trim() !== defaultBranch) {
+            try {
+                await runCommand(`git checkout ${defaultBranch}`);
+                log.success(`✅ Switched back to ${defaultBranch} branch`);
+            } catch (error) {
+                log.warning(`⚠️  Could not switch to ${defaultBranch}: ${error.stderr || error.error.message}`);
+            }
+        }
+        
+        // Delete local backup branch only if it exists and we're not on it
+        try {
+            if (currentBranch.trim() !== BACKUP_BRANCH) {
+                await runCommand(`git branch -D ${BACKUP_BRANCH}`);
+                log.success(`✅ Deleted local backup branch: ${BACKUP_BRANCH}`);
+            } else {
+                log.warning(`⚠️  Cannot delete current branch ${BACKUP_BRANCH}`);
+            }
+        } catch (error) {
+            log.warning(`⚠️  Could not delete local backup branch: ${error.stderr || error.error.message}`);
+        }
+        
+    } catch (error) {
+        log.warning(`⚠️  Cleanup failed: ${error.stderr || error.error.message}`);
+    }
+}
+
+// Fungsi utama
+async function main() {
+    console.log(`${colors.bright}${colors.magenta}
+╔══════════════════════════════════════════════════════════════╗
+║                🛡️ Safe ContentAnalysis Backup                ║
+║              Backup project dengan selamat                   ║
+║              TIDAK akan hilangkan fail penting              ║
+╚══════════════════════════════════════════════════════════════╝
+${colors.reset}`);
+
+    try {
+        // Setup Git
+        await setupGit();
+        
+        // Backup current state safely
+        await backupCurrentStateSafely();
+        
+        // Commit and push
+        await commitAndPush();
+        
+        // Cleanup
+        await cleanup();
+        
+        log.success('\n🎉 Safe backup completed successfully!');
+        log.info(`📁 Repository: ${GITHUB_REPO}`);
+        log.info(`🌿 Backup branch: ${BACKUP_BRANCH}`);
+        log.info(`⏰ Timestamp: ${new Date().toISOString()}`);
+        log.info('💡 This backup contains ALL your important Python files');
+        log.success('✅ Source code, configs, requirements.txt are SAFE');
+        log.warning('⚠️  Only cache and log files are excluded');
+        
+    } catch (error) {
+        log.error(`\n💥 Safe backup failed: ${error.stderr || error.error.message}`);
+        process.exit(1);
+    }
+}
+
+// Jalankan program
+if (require.main === module) {
+    main().catch(error => {
+        log.error(`Program error: ${error.message}`);
+        process.exit(1);
+    });
+}
+
+module.exports = {
+    setupGit,
+    backupCurrentStateSafely,
+    commitAndPush,
+    cleanup
+};

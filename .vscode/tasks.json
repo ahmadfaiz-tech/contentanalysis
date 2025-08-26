@@ -4,9 +4,9 @@
         {
             "label": "🛡️ Safe Backup ContentAnalysis",
             "type": "shell",
-            "command": "python",
+            "command": "node",
             "args": [
-                "safe-backup.py"
+                "safe-backup.js"
             ],
             "options": {
                 "cwd": "${workspaceFolder}"
@@ -26,9 +26,9 @@
         {
             "label": "🛡️ Ultra Safe Restore ContentAnalysis",
             "type": "shell",
-            "command": "python",
+            "command": "node",
             "args": [
-                "ultra-safe-restore.py"
+                "ultra-safe-restore.js"
             ],
             "options": {
                 "cwd": "${workspaceFolder}"
