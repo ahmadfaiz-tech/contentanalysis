@@ -8,6 +8,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 import shutil
+import threading
+import signal
 
 # Konfigurasi warna untuk output
 class Colors:
@@ -341,28 +343,61 @@ def backup_current_state_safely():
         Logger.error(f'❌ Failed to prepare safe backup: {str(e)}')
         raise
 
+def is_vscode_environment():
+    """Detect if running in VSCode environment"""
+    return (
+        'VSCODE_PID' in os.environ or 
+        'VSCODE_INJECTION' in os.environ or
+        'TERM_PROGRAM' in os.environ and 'vscode' in os.environ.get('TERM_PROGRAM', '').lower() or
+        'VSCODE_CWD' in os.environ
+    )
+
+def get_input_with_timeout(prompt, timeout=30):
+    """Get input dengan timeout untuk avoid hanging"""
+    result = [None]
+    
+    def input_thread():
+        try:
+            result[0] = input(prompt)
+        except Exception as e:
+            result[0] = f"ERROR:{str(e)}"
+    
+    thread = threading.Thread(target=input_thread, daemon=True)
+    thread.start()
+    thread.join(timeout)
+    
+    if thread.is_alive():
+        Logger.warning(f'⚠️  Input timeout selepas {timeout} saat, menggunakan default...')
+        return None
+    
+    if result[0] and result[0].startswith("ERROR:"):
+        Logger.warning(f'⚠️  Input error: {result[0][6:]}, menggunakan default...')
+        return None
+        
+    return result[0]
+
 def prompt_for_commit_title():
-    """Prompt user untuk title commit dengan handling yang lebih baik untuk Windows"""
+    """Prompt user untuk title commit dengan handling yang lebih baik"""
     try:
-        # Check if running in interactive environment
+        # Check jika VSCode environment - auto use default
+        if is_vscode_environment():
+            Logger.info('🔍 Detected VSCode environment, menggunakan default commit title...')
+            return 'Update ContentAnalysis project files'
+        
+        # Check if running in non-interactive environment
         if not sys.stdin.isatty():
             Logger.warning('⚠️  Running in non-interactive mode, menggunakan default title...')
             return 'Update ContentAnalysis project files'
         
-        print(f"\n{Colors.CYAN}{Colors.BRIGHT}📝 Masukkan title untuk commit message:{Colors.RESET}")
-        print(f"{Colors.YELLOW}Contoh: 'fix server crash', 'add video analysis', 'update database schema'{Colors.RESET}")
-        print(f"{Colors.BLUE}Title: {Colors.RESET}", end="")
+        # Clear any existing input buffer
+        sys.stdin.flush()
         
-        # Flush stdout to ensure prompt is displayed
-        sys.stdout.flush()
+        print(f"\n{Colors.CYAN}{Colors.BRIGHT}📝 Masukkan title untuk commit message:{Colors.RESET}", flush=True)
+        print(f"{Colors.YELLOW}Contoh: 'fix server crash', 'add video analysis', 'update database schema'{Colors.RESET}", flush=True)
         
-        # Simple and reliable input method for Windows
+        # Use direct input tanpa timeout dulu
         try:
-            # Wait a bit for user to see the prompt
-            time.sleep(0.5)
-            
-            # Try to get input with a simple approach
-            title = input().strip()
+            title = input(f"{Colors.BLUE}Title: {Colors.RESET}").strip()
             
             if title:
                 return title
@@ -494,20 +529,23 @@ def main():
         Logger.success('✅ Source code, configs, requirements.txt are SAFE')
         Logger.warning('⚠️  Only cache and log files are excluded')
         
-        # Wait for user input before closing
-        print(f"\n{Colors.CYAN}Press Enter to close...{Colors.RESET}")
-        try:
-            input()
-        except:
-            pass
+        # Wait for user input before closing (only if not VSCode)
+        if not is_vscode_environment():
+            print(f"\n{Colors.CYAN}Press Enter to close...{Colors.RESET}")
+            try:
+                input()
+            except:
+                pass
         
     except Exception as e:
         Logger.error(f'\n💥 Safe backup failed: {str(e)}')
-        print(f"\n{Colors.CYAN}Press Enter to close...{Colors.RESET}")
-        try:
-            input()
-        except:
-            pass
+        # Only wait for input if not VSCode
+        if not is_vscode_environment():
+            print(f"\n{Colors.CYAN}Press Enter to close...{Colors.RESET}")
+            try:
+                input()
+            except:
+                pass
         sys.exit(1)
 
 if __name__ == "__main__":
