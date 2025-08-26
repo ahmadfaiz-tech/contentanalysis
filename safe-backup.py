@@ -377,41 +377,46 @@ def get_input_with_timeout(prompt, timeout=30):
     return result[0]
 
 def prompt_for_commit_title():
-    """Prompt user untuk title commit dengan handling yang lebih baik"""
+    """Prompt user untuk title commit - always try to get user input"""
     try:
-        # Check jika VSCode environment - auto use default
-        if is_vscode_environment():
-            Logger.info('🔍 Detected VSCode environment, menggunakan default commit title...')
-            return 'Update ContentAnalysis project files'
-        
-        # Check if running in non-interactive environment
-        if not sys.stdin.isatty():
-            Logger.warning('⚠️  Running in non-interactive mode, menggunakan default title...')
-            return 'Update ContentAnalysis project files'
-        
-        # Clear any existing input buffer
-        sys.stdin.flush()
-        
         print(f"\n{Colors.CYAN}{Colors.BRIGHT}📝 Masukkan title untuk commit message:{Colors.RESET}", flush=True)
         print(f"{Colors.YELLOW}Contoh: 'fix server crash', 'add video analysis', 'update database schema'{Colors.RESET}", flush=True)
+        print(f"{Colors.BLUE}Title: {Colors.RESET}", end="", flush=True)
         
-        # Use direct input tanpa timeout dulu
+        # Try multiple input approaches for VSCode compatibility
+        title = None
+        
         try:
-            title = input(f"{Colors.BLUE}Title: {Colors.RESET}").strip()
+            # Method 1: Simple input() - works in most cases including VSCode
+            title = input().strip()
             
-            if title:
-                return title
-            else:
-                Logger.warning('⚠️  Title kosong, menggunakan default title...')
-                return 'Update ContentAnalysis project files'
-                
-        except (KeyboardInterrupt, EOFError):
-            Logger.warning('\n⚠️  Operation cancelled, menggunakan default title...')
-            return 'Update ContentAnalysis project files'
-        except Exception as e:
-            Logger.warning(f'⚠️  Input error: {str(e)}, menggunakan default title...')
-            return 'Update ContentAnalysis project files'
+        except (EOFError, KeyboardInterrupt):
+            Logger.warning('\n⚠️  Input cancelled or EOF, trying alternative method...')
+            try:
+                # Method 2: Direct stdin reading
+                import sys
+                title = sys.stdin.readline().strip()
+            except:
+                pass
         
+        except Exception as e:
+            Logger.warning(f'⚠️  Input method 1 failed: {str(e)}, trying alternative...')
+            try:
+                # Method 3: Using threading for timeout
+                result = get_input_with_timeout("", 10)
+                if result:
+                    title = result.strip()
+            except:
+                pass
+        
+        # Validate result
+        if title and len(title.strip()) > 0:
+            Logger.success(f'✅ Custom title received: "{title}"')
+            return title
+        else:
+            Logger.warning('⚠️  No title received, menggunakan default title...')
+            return 'Update ContentAnalysis project files'
+            
     except Exception as e:
         Logger.warning(f'⚠️  Prompt error: {str(e)}, menggunakan default title...')
         return 'Update ContentAnalysis project files'
@@ -529,8 +534,8 @@ def main():
         Logger.success('✅ Source code, configs, requirements.txt are SAFE')
         Logger.warning('⚠️  Only cache and log files are excluded')
         
-        # Wait for user input before closing (only if not VSCode)
-        if not is_vscode_environment():
+        # Wait for user input before closing in interactive mode only
+        if sys.stdin.isatty():
             print(f"\n{Colors.CYAN}Press Enter to close...{Colors.RESET}")
             try:
                 input()
@@ -539,8 +544,8 @@ def main():
         
     except Exception as e:
         Logger.error(f'\n💥 Safe backup failed: {str(e)}')
-        # Only wait for input if not VSCode
-        if not is_vscode_environment():
+        # Only wait for input in interactive mode
+        if sys.stdin.isatty():
             print(f"\n{Colors.CYAN}Press Enter to close...{Colors.RESET}")
             try:
                 input()
