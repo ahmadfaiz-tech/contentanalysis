@@ -14,7 +14,7 @@ setup.bat
 
 # Start analyzing!
 python src/main.py analyze --path "your_image.jpg"
-```
+```dd
 
 ### Manual Setup
 ```bash
