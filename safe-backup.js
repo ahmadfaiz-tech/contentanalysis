@@ -320,8 +320,36 @@ async function backupCurrentStateSafely() {
     }
 }
 
-// Fungsi untuk prompt user untuk title
-function promptForTitle() {
+// Fungsi untuk dapatkan title dari command line arguments atau prompt
+function getCommitTitle() {
+    // Check jika title diberikan sebagai command line argument
+    const args = process.argv.slice(2);
+    if (args.length > 0) {
+        const title = args.join(' ').trim();
+        if (title) {
+            log.success(`📝 Using command line title: "${title}"`);
+            return Promise.resolve(title);
+        }
+    }
+    
+    // Detect VSCode environment dan fallback ke default
+    const isVSCode = process.env.VSCODE_PID || 
+                    process.env.VSCODE_INJECTION || 
+                    process.env.TERM_PROGRAM?.toLowerCase().includes('vscode');
+    
+    if (isVSCode) {
+        log.warning('⚠️  VSCode task detected - interactive input tidak reliable.');
+        log.info('💡 Next time, guna: node safe-backup.js "your custom title"');
+        log.info('📝 Menggunakan default title untuk sekarang...');
+        return Promise.resolve('Update ContentAnalysis project files');
+    }
+    
+    // Try interactive input untuk non-VSCode environments
+    return promptForTitleInteractive();
+}
+
+// Fungsi untuk interactive prompt (non-VSCode)
+function promptForTitleInteractive() {
     return new Promise((resolve) => {
         const rl = readline.createInterface({
             input: process.stdin,
@@ -346,8 +374,8 @@ function promptForTitle() {
 
 // Fungsi untuk commit dan push
 async function commitAndPush() {
-    // Prompt user untuk title
-    const customTitle = await promptForTitle();
+    // Get title dari command line atau prompt
+    const customTitle = await getCommitTitle();
     const timestamp = new Date().toISOString();
     const commitMessage = `${customTitle} - ${timestamp}`;
     
@@ -478,6 +506,17 @@ async function main() {
 ║              TIDAK akan hilangkan fail penting              ║
 ╚══════════════════════════════════════════════════════════════╝
 ${colors.reset}`);
+
+    // Show usage info if --help
+    const args = process.argv.slice(2);
+    if (args.includes('--help') || args.includes('-h')) {
+        console.log(`\n${colors.cyan}📖 Usage:${colors.reset}`);
+        console.log(`  ${colors.white}node safe-backup.js${colors.reset}                    - Use default title`);
+        console.log(`  ${colors.white}node safe-backup.js "custom title"${colors.reset}     - Use custom title`);
+        console.log(`  ${colors.white}node safe-backup.js --help${colors.reset}             - Show this help`);
+        console.log(`\n${colors.yellow}💡 Tip: Untuk VSCode tasks, guna command line argument untuk avoid input issues.${colors.reset}`);
+        return;
+    }
 
     try {
         // Setup Git
