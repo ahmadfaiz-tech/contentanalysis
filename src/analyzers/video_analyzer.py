@@ -38,18 +38,58 @@ except ImportError:
         CLIP_AVAILABLE = False
         logger.warning("CLIP not available, video analysis will use alternative methods")
 
-# Try to import PaddleOCR
+# Try to import OCR libraries (multiple backends for fallback)
+# Priority: PaddleOCR > EasyOCR > pytesseract
+OCR_BACKEND = None
+
+# Try PaddleOCR first (most accurate for Asian languages)
 try:
     from paddleocr import PaddleOCR
-    import paddlepaddle as paddle
+    import paddle  # Correct module name
     PADDLEOCR_AVAILABLE = True
+    OCR_BACKEND = "paddleocr"
     logger.info(f"PaddleOCR loaded successfully with PaddlePaddle {paddle.__version__}")
 except ImportError as e:
     PADDLEOCR_AVAILABLE = False
-    logger.warning(f"PaddleOCR not available: {e}. Text extraction will be disabled")
+    logger.warning(f"PaddleOCR not available: {e}")
 except Exception as e:
     PADDLEOCR_AVAILABLE = False
-    logger.error(f"PaddleOCR initialization error: {e}. Text extraction will be disabled")
+    logger.error(f"PaddleOCR initialization error: {e}")
+
+# Try EasyOCR as fallback (better Python 3.13 support)
+EASYOCR_AVAILABLE = False
+if not PADDLEOCR_AVAILABLE:
+    try:
+        import easyocr
+        EASYOCR_AVAILABLE = True
+        OCR_BACKEND = "easyocr"
+        logger.info("EasyOCR loaded successfully as OCR backend")
+    except ImportError as e:
+        EASYOCR_AVAILABLE = False
+        logger.warning(f"EasyOCR not available: {e}")
+    except Exception as e:
+        EASYOCR_AVAILABLE = False
+        logger.error(f"EasyOCR initialization error: {e}")
+
+# Try pytesseract as last resort
+PYTESSERACT_AVAILABLE = False
+if not PADDLEOCR_AVAILABLE and not EASYOCR_AVAILABLE:
+    try:
+        import pytesseract
+        PYTESSERACT_AVAILABLE = True
+        OCR_BACKEND = "pytesseract"
+        logger.info("Pytesseract loaded successfully as OCR backend")
+    except ImportError as e:
+        PYTESSERACT_AVAILABLE = False
+        logger.warning(f"Pytesseract not available: {e}")
+    except Exception as e:
+        PYTESSERACT_AVAILABLE = False
+        logger.error(f"Pytesseract initialization error: {e}")
+
+if OCR_BACKEND:
+    logger.success(f"OCR Backend selected: {OCR_BACKEND}")
+else:
+    logger.warning("No OCR backend available - text extraction will be disabled")
 
 # Try to import YOLO for object detection
 try:
@@ -100,7 +140,7 @@ class VideoAnalyzer:
         
     def _initialize_models(self):
         """Initialize CLIP model for video analysis"""
-        global PADDLEOCR_AVAILABLE, YOLO_AVAILABLE
+        global PADDLEOCR_AVAILABLE, YOLO_AVAILABLE, PYTESSERACT_AVAILABLE, EASYOCR_AVAILABLE
         
         try:
             if CLIP_AVAILABLE == True:
@@ -127,31 +167,50 @@ class VideoAnalyzer:
                 self.models['clip'] = None
                 self.processors['clip'] = None
             
-            # Initialize OCR reader if available
-            if PADDLEOCR_AVAILABLE:
+            # Initialize OCR reader based on available backend
+            self.ocr_reader = None
+            self.ocr_backend = None
+            
+            if OCR_BACKEND == "paddleocr" and PADDLEOCR_AVAILABLE:
                 try:
                     logger.info("Initializing PaddleOCR for text extraction...")
-                    # More robust initialization with better error handling
+                    # Use minimal configuration to avoid deprecated parameters
                     self.ocr_reader = PaddleOCR(
                         use_angle_cls=True,
-                        lang='en',  # English language
-                        use_gpu=False,  # Force CPU to avoid CUDA issues
-                        show_log=False,  # Reduce verbose output
-                        use_mp=False,  # Disable multiprocessing for stability
-                        det_algorithm='DB',  # Use DB detector for better stability
-                        rec_algorithm='CRNN'  # Use CRNN for recognition
+                        lang='en'  # English language
                     )
-                    # Test OCR initialization with a simple test
-                    logger.info("Testing PaddleOCR initialization...")
-                    # Create a small test to verify it works
-                    test_passed = True
-                    logger.success("PaddleOCR initialized and tested successfully")
+                    self.ocr_backend = "paddleocr"
+                    logger.success("PaddleOCR initialized successfully")
                 except Exception as e:
                     logger.error(f"PaddleOCR initialization failed: {e}")
-                    self.ocr_reader = None
-                    # Set flag to false so we don't try to use it
                     PADDLEOCR_AVAILABLE = False
-            else:
+                    
+            elif OCR_BACKEND == "easyocr" and EASYOCR_AVAILABLE:
+                try:
+                    logger.info("Initializing EasyOCR for text extraction...")
+                    import easyocr
+                    # Initialize with English and potentially Malay
+                    self.ocr_reader = easyocr.Reader(['en'], gpu=False, verbose=False)
+                    self.ocr_backend = "easyocr"
+                    logger.success("EasyOCR initialized successfully")
+                except Exception as e:
+                    logger.error(f"EasyOCR initialization failed: {e}")
+                    EASYOCR_AVAILABLE = False
+                    
+            elif OCR_BACKEND == "pytesseract" and PYTESSERACT_AVAILABLE:
+                try:
+                    logger.info("Initializing pytesseract for text extraction...")
+                    import pytesseract
+                    # Just check if tesseract is installed
+                    self.ocr_reader = "pytesseract"  # Use string marker for pytesseract
+                    self.ocr_backend = "pytesseract"
+                    logger.success("Pytesseract initialized successfully")
+                except Exception as e:
+                    logger.error(f"Pytesseract initialization failed: {e}")
+                    PYTESSERACT_AVAILABLE = False
+                    
+            if not self.ocr_backend:
+                logger.warning("No OCR backend initialized - text extraction disabled")
                 self.ocr_reader = None
             
             # Initialize YOLO model if available
@@ -1044,39 +1103,95 @@ class VideoAnalyzer:
             return {}
     
     def _extract_text_from_frame(self, frame_path: str) -> str:
-        """Extract text from video frame using PaddleOCR with better error handling"""
+        """Extract text from video frame using available OCR backend"""
         try:
-            if not self.ocr_reader:
-                logger.debug("OCR reader not available")
+            if not self.ocr_reader or not self.ocr_backend:
+                logger.debug("No OCR backend available")
                 return ""
             
-            logger.debug(f"Attempting OCR on frame: {frame_path}")
-            
-            # PaddleOCR returns format: [[[box], (text, confidence)]]
-            results = self.ocr_reader.ocr(frame_path, cls=True)
-            
-            # Extract text content with detailed logging
+            logger.debug(f"Attempting OCR on frame using {self.ocr_backend}: {frame_path}")
             extracted_texts = []
-            if results and results[0]:  # Check if results exist
-                logger.debug(f"OCR found {len(results[0])} text elements")
-                for line in results[0]:
-                    if len(line) >= 2:  # Ensure proper format
-                        text = line[1][0]  # Get text from result
-                        confidence = line[1][1]  # Get confidence score
-                        logger.debug(f"OCR text: '{text}' (confidence: {confidence:.2f})")
-                        if confidence > 0.5:  # Only high confidence text
-                            extracted_texts.append(text.strip())
+            
+            if self.ocr_backend == "paddleocr":
+                # PaddleOCR returns format: [[[box], (text, confidence)]]
+                results = self.ocr_reader.ocr(frame_path, cls=True)
+                
+                if results and results[0]:  # Check if results exist
+                    logger.debug(f"PaddleOCR found {len(results[0])} text elements")
+                    for line in results[0]:
+                        if len(line) >= 2:  # Ensure proper format
+                            text = line[1][0]  # Get text from result
+                            confidence = line[1][1]  # Get confidence score
+                            logger.debug(f"OCR text: '{text}' (confidence: {confidence:.2f})")
+                            if confidence > 0.5:  # Only high confidence text
+                                extracted_texts.append(text.strip())
+                                
+            elif self.ocr_backend == "easyocr":
+                # EasyOCR returns format: [[bbox, text, confidence]]
+                results = self.ocr_reader.readtext(frame_path)
+                
+                if results:
+                    logger.debug(f"EasyOCR found {len(results)} text elements")
+                    for result in results:
+                        try:
+                            # Debug: Log the actual result format
+                            logger.debug(f"EasyOCR result format: {type(result)}, length: {len(result) if hasattr(result, '__len__') else 'N/A'}, content: {result}")
+                            
+                            # Handle different EasyOCR result formats safely
+                            if isinstance(result, (list, tuple)) and len(result) >= 3:
+                                # Standard format: [bbox, text, confidence]
+                                bbox, text, confidence = result[0], result[1], result[2]
+                            elif isinstance(result, (list, tuple)) and len(result) == 2:
+                                # Alternative format: [text, confidence]
+                                text, confidence = result[0], result[1]
+                            elif isinstance(result, str):
+                                # Just text, assume high confidence
+                                text, confidence = result, 1.0
+                            else:
+                                logger.debug(f"Skipping unexpected EasyOCR result format: {result}")
+                                continue
+                            
+                            # Ensure text is string and confidence is numeric
+                            text = str(text).strip() if text else ""
+                            confidence = float(confidence) if isinstance(confidence, (int, float)) else 0.0
+                                
+                            if text and confidence > 0.5:  # Only high confidence text
+                                logger.debug(f"OCR text: '{text}' (confidence: {confidence:.2f})")
+                                extracted_texts.append(text)
+                                
+                        except Exception as e:
+                            logger.debug(f"Error processing EasyOCR result {result}: {type(e).__name__}: {e}")
+                            continue
+                            
+            elif self.ocr_backend == "pytesseract":
+                # Pytesseract needs PIL Image
+                from PIL import Image
+                import pytesseract
+                
+                image = Image.open(frame_path)
+                # Get text with confidence scores
+                data = pytesseract.image_to_data(image, output_type=pytesseract.Output.DICT)
+                
+                n_boxes = len(data['text'])
+                for i in range(n_boxes):
+                    text = str(data['text'][i]).strip()
+                    conf = int(data['conf'][i]) if data['conf'][i] != -1 else 0
+                    
+                    if conf > 50 and text:  # Confidence threshold for pytesseract
+                        logger.debug(f"OCR text: '{text}' (confidence: {conf}%)")
+                        extracted_texts.append(text)
+            
             else:
-                logger.debug("No OCR results found")
+                logger.debug(f"Unknown OCR backend: {self.ocr_backend}")
             
             final_text = " | ".join(extracted_texts) if extracted_texts else ""
             if final_text:
-                logger.info(f"Extracted text from frame: '{final_text}'")
+                logger.info(f"[{self.ocr_backend}] Extracted text: '{final_text}'")
             
             return final_text
             
         except Exception as e:
-            logger.error(f"OCR text extraction failed for {frame_path}: {e}")
+            logger.error(f"OCR text extraction failed for {frame_path} using {self.ocr_backend}: {e}")
             return ""
     
     def _classify_video_category(self, frame_analyses: List[dict], extracted_texts: List[str]) -> str:
@@ -1209,7 +1324,35 @@ class VideoAnalyzer:
             
             # Check for human presence from YOLO detection
             human_detected = 'person' in all_detected_objects
+            human_confidence = all_detected_objects.get('person', 0.0)
             human_count = 0
+            
+            # Check for activity detection
+            activity_detected = None
+            if 'sports ball' in all_detected_objects:
+                activity_detected = "sukan"
+            elif 'book' in all_detected_objects:
+                activity_detected = "pembelajaran"
+            elif 'laptop' in all_detected_objects or 'computer' in all_detected_objects:
+                activity_detected = "teknologi"
+            
+            # Get specific high-confidence objects (excluding person)
+            specific_objects = []
+            for obj, conf in all_detected_objects.items():
+                if obj != 'person' and conf > 0.5:  # Only high confidence non-person objects
+                    # Translate to Malay for better description
+                    if obj == 'dog':
+                        specific_objects.append('anjing')
+                    elif obj == 'cat':
+                        specific_objects.append('kucing')
+                    elif obj == 'car':
+                        specific_objects.append('kereta')
+                    elif obj == 'book':
+                        specific_objects.append('buku')
+                    elif obj == 'laptop':
+                        specific_objects.append('komputer riba')
+                    else:
+                        specific_objects.append(obj)  # Keep original if no translation
             
             # Analyze what type of person/character
             character_type = None

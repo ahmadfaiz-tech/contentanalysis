@@ -54,6 +54,8 @@ accelerate>=0.20.0
 # OCR and Text Extraction
 paddlepaddle>=2.5.0
 paddleocr>=2.7.0
+easyocr>=1.7.0
+pytesseract>=0.3.10
 
 # Object Detection and Vision AI
 ultralytics>=8.0.0
