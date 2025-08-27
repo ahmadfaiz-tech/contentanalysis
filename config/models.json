@@ -13,8 +13,8 @@
         "cache_dir": "./models/resnet"
     },
     "video": {
-        "frame_rate": 1,
-        "max_frames": 100,
+        "frame_rate": 3,
+        "max_frames": 200,
         "keyframe_detection": true,
         "min_scene_duration": 2.0,
         "resize_dimensions": [224, 224]

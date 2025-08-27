@@ -60,7 +60,26 @@ pytesseract>=0.3.10
 # Object Detection and Vision AI
 ultralytics>=8.0.0
 
+# Audio Processing and Analysis
+librosa>=0.10.0
+soundfile>=0.12.0
+scikit-image>=0.21.0
+
+# Pre-trained Audio Classification Models
+tensorflow>=2.13.0
+tensorflow-hub>=0.14.0
+resampy>=0.4.0
+pandas>=2.0.0
+
+# Speech-to-Text Engines
+openai-whisper>=20230314
+SpeechRecognition>=3.10.0
+pyaudio>=0.2.11
+
+# Music Recognition and Audio Metadata
+requests>=2.31.0
+mutagen>=1.47.0
+
 # Optional - Advanced Features
 # redis>=4.6.0
 # celery>=5.3.0
-# whisper>=1.0.0

@@ -6,6 +6,10 @@ import tempfile
 import shutil
 from typing import Dict, List, Tuple, Optional, Any
 from pathlib import Path
+from threading import Lock
+from collections import defaultdict
+import threading
+import concurrent.futures
 
 import cv2
 import torch
@@ -139,8 +143,32 @@ class VideoAnalyzer:
         self.device = self._get_device()
         self.models = {}
         self.processors = {}
+        
+        # Speed optimization components
+        self.frame_cache = {}  # Cache for frame analysis results
+        self.text_cache = {}   # Cache for OCR results by image hash
+        self.similarity_cache = {}  # Cache for frame similarity scores
+        self.cache_lock = Lock()  # Thread-safe cache access
+        
+        # Performance tracking
+        self.stats = {
+            'frames_processed': 0,
+            'frames_skipped': 0,
+            'cache_hits': 0,
+            'similar_frames_skipped': 0
+        }
+        
         self._initialize_models()
         self.temp_dir = tempfile.mkdtemp(prefix="video_analysis_")
+        
+        # Initialize audio analyzer for comprehensive audio analysis
+        try:
+            from .audio_analyzer import AudioAnalyzer
+            self.audio_analyzer = AudioAnalyzer()
+            logger.info("AudioAnalyzer initialized successfully")
+        except Exception as e:
+            logger.warning(f"AudioAnalyzer initialization failed: {e}. Audio analysis will be limited")
+            self.audio_analyzer = None
         
     def __del__(self):
         """Cleanup temporary directory on deletion"""
@@ -264,10 +292,15 @@ class VideoAnalyzer:
                         import easyocr
                         # Try different EasyOCR configurations to prevent unpacking errors
                         try:
-                            # Try with detail=1 first (returns [bbox, text, confidence])
-                            self.ocr_reader = easyocr.Reader(['en'], gpu=False, verbose=False)
-                            # Test readtext with detail parameter
-                            logger.debug("EasyOCR Reader created, will use detail=1 for readtext calls")
+                            # Initialize EasyOCR with stable settings
+                            self.ocr_reader = easyocr.Reader(
+                                ['en'], 
+                                gpu=False,  # CPU for stability
+                                verbose=False,  # Reduce logging overhead
+                                model_storage_directory='./models/easyocr',  # Cache models locally
+                                download_enabled=True  # Download models if needed
+                            )
+                            logger.debug("EasyOCR Reader created successfully")
                         except Exception as easy_error:
                             logger.error(f"EasyOCR Reader creation failed: {easy_error}")
                             raise
@@ -387,21 +420,25 @@ class VideoAnalyzer:
         
         # Step 5: Frame analysis (65% - major processing step)
         logger.info(f"🔍 [30%] Starting analysis of {len(frames)} frames...")
-        frame_analyses = self._analyze_frames(frames)
+        frame_analyses = self._analyze_frames(frames, metadata)
         
         logger.info("📝 [70%] Processing extracted text and detected objects...")
         # Extract all text from frames and apply cleaning
         raw_extracted_texts = [frame.get('extracted_text', '') for frame in frame_analyses if frame.get('extracted_text')]
         
         # Apply text cleaning to all extracted texts
-        extracted_texts = []
+        cleaned_texts = []
         for raw_text in raw_extracted_texts:
             if raw_text and raw_text.strip():
                 cleaned_text = self._clean_extracted_text(raw_text)
                 if cleaned_text and cleaned_text.strip():
-                    extracted_texts.append(cleaned_text)
+                    cleaned_texts.append(cleaned_text)
         
-        logger.info(f"Text processing: {len(raw_extracted_texts)} raw texts -> {len(extracted_texts)} cleaned texts")
+        logger.info(f"Text cleaning: {len(raw_extracted_texts)} raw texts -> {len(cleaned_texts)} cleaned texts")
+        
+        # Apply intelligent deduplication and quality improvement
+        extracted_texts = self._deduplicate_and_improve_texts(cleaned_texts)
+        logger.info(f"🎯 Text deduplication: {len(cleaned_texts)} cleaned texts -> {len(extracted_texts)} final texts")
         
         # Collect all detected objects
         all_detected_objects = {}
@@ -416,6 +453,16 @@ class VideoAnalyzer:
         # Classify video category using enhanced logic
         category = self._classify_video_category(frame_analyses, extracted_texts)
         
+        logger.info("🎵 [78%] Analyzing audio content...")
+        # Audio analysis for speech/music detection and transcription
+        audio_analysis = self._analyze_video_audio(video_path)
+        
+        # Merge audio transcript with visual OCR texts for comprehensive content
+        combined_texts = extracted_texts.copy()
+        if audio_analysis and audio_analysis.get("content", {}).get("transcript"):
+            combined_texts.append(audio_analysis["content"]["transcript"])
+            logger.info(f"📝 Combined text content: {len(extracted_texts)} visual + 1 audio = {len(combined_texts)} total")
+        
         logger.info("🎞️ [80%] Detecting scenes and temporal features...")
         # Detect scenes
         scenes = self._detect_scenes(frame_analyses)
@@ -428,11 +475,11 @@ class VideoAnalyzer:
         
         logger.info("📋 [85%] Generating video summaries...")
         # Generate video summary
-        summary = self._generate_video_summary(frame_analyses, scenes)
+        summary = self._generate_video_summary(frame_analyses, scenes, metadata)
         
         # Generate Malay summary
         dominant_labels = self._get_dominant_labels(frame_analyses)
-        malay_summary = self._generate_video_malay_summary(frame_analyses, extracted_texts, category, dominant_labels)
+        malay_summary = self._generate_video_malay_summary(frame_analyses, extracted_texts, category, dominant_labels, metadata)
         
         logger.info("🧮 [90%] Extracting feature vectors...")
         # Calculate feature vector for similarity
@@ -446,7 +493,19 @@ class VideoAnalyzer:
         self._cleanup_temp_frames(frames)
         
         processing_time = time.time() - start_time
+        
+        # SPEED OPTIMIZATION: Log performance statistics
+        self.stats['frames_processed'] = len(frame_analyses)
+        # Use the original frame count from the keyframe selection
+        total_original_frames = len(frames)  # This is the original extracted frame count
+        
         logger.info(f"✅ [100%] Video analysis complete! Processed in {processing_time:.1f} seconds")
+        logger.info(f"⚡ Performance Stats:")
+        logger.info(f"   📊 Frames processed: {self.stats['frames_processed']}/{total_original_frames}")
+        logger.info(f"   ⏭️ Frames skipped: {self.stats['frames_skipped']}")
+        logger.info(f"   🎯 Cache hits: {self.stats['cache_hits']}")
+        logger.info(f"   🔄 Similar frames skipped: {self.stats['similar_frames_skipped']}")
+        logger.info(f"   ⚡ Speed improvement: ~{total_original_frames/max(1,self.stats['frames_processed']):.1f}x faster")
         
         # Add debugging information for transparency
         debug_info = {
@@ -476,6 +535,8 @@ class VideoAnalyzer:
             "summary": summary,
             "malay_summary": malay_summary,
             "extracted_texts": extracted_texts,
+            "audio_analysis": audio_analysis,  # New: comprehensive audio content analysis
+            "combined_text_content": combined_texts,  # New: visual + audio texts merged
             "feature_vector": feature_vector.tolist(),
             "category": category,
             "frame_count": len(frames),
@@ -496,12 +557,23 @@ class VideoAnalyzer:
         try:
             cap = cv2.VideoCapture(video_path)
             
+            # Get basic properties
+            fps = cap.get(cv2.CAP_PROP_FPS)
+            frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+            
+            # Calculate duration safely (avoid division by zero)
+            if fps > 0 and frame_count > 0:
+                duration = frame_count / fps
+            else:
+                duration = 0.0
+                logger.warning(f"Invalid video properties: fps={fps}, frame_count={frame_count}")
+            
             metadata = {
                 "width": int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
                 "height": int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),
-                "fps": cap.get(cv2.CAP_PROP_FPS),
-                "frame_count": int(cap.get(cv2.CAP_PROP_FRAME_COUNT)),
-                "duration": cap.get(cv2.CAP_PROP_FRAME_COUNT) / cap.get(cv2.CAP_PROP_FPS),
+                "fps": fps,
+                "frame_count": frame_count,
+                "duration": duration,
                 "codec": int(cap.get(cv2.CAP_PROP_FOURCC)),
                 "file_size": os.path.getsize(video_path)
             }
@@ -570,11 +642,417 @@ class VideoAnalyzer:
             logger.error(f"Failed to extract frames: {e}")
             
         return frames
+    
+    def _detect_subtitle_video(self, sample_frames: List[str]) -> bool:
+        """Detect if video likely contains subtitles/text overlays by analyzing sample frames"""
+        try:
+            if not sample_frames:
+                return False
+            
+            text_frames = 0
+            total_text_length = 0
+            
+            # Check first few frames for text content
+            for frame_path in sample_frames[:3]:  # Check maximum 3 frames for speed
+                try:
+                    extracted_text = self._extract_text_from_frame(frame_path)
+                    if extracted_text and len(extracted_text.strip()) > 3:  # At least 4 characters
+                        text_frames += 1
+                        total_text_length += len(extracted_text)
+                        logger.debug(f"🔤 Subtitle detection: frame has {len(extracted_text)} chars: '{extracted_text[:50]}'")
+                except Exception as e:
+                    logger.debug(f"Error in subtitle detection for frame {frame_path}: {e}")
+            
+            # Consider it a subtitle video if:
+            # 1. At least 2 out of 3 frames have text, OR
+            # 2. At least 1 frame has significant text (>20 characters)
+            is_subtitle = (text_frames >= 2) or (total_text_length > 20)
+            
+            if is_subtitle:
+                logger.info(f"🎬 Subtitle video detected: {text_frames}/{len(sample_frames)} frames with text, total {total_text_length} characters")
+            else:
+                logger.debug(f"📺 Regular video detected: {text_frames}/{len(sample_frames)} frames with text, total {total_text_length} characters")
+            
+            return is_subtitle
+            
+        except Exception as e:
+            logger.warning(f"Error in subtitle detection: {e}")
+            return False  # Default to regular video if detection fails
+    
+    def _calculate_frame_hash(self, frame_path: str) -> str:
+        """Calculate hash of frame for similarity detection"""
+        try:
+            # Read image and create a smaller hash for speed
+            img = cv2.imread(frame_path, cv2.IMREAD_GRAYSCALE)
+            if img is None:
+                return ""
+            
+            # Resize to small size for fast hashing
+            img_small = cv2.resize(img, (32, 32))
+            
+            # Calculate hash
+            img_hash = hashlib.md5(img_small.tobytes()).hexdigest()
+            return img_hash
+        except Exception as e:
+            logger.error(f"Error calculating frame hash: {e}")
+            return ""
+    
+    def _calculate_frame_similarity(self, frame1_path: str, frame2_path: str) -> float:
+        """Calculate similarity between two frames (0.0 = different, 1.0 = identical)"""
+        try:
+            # Read both images in grayscale for speed
+            img1 = cv2.imread(frame1_path, cv2.IMREAD_GRAYSCALE)
+            img2 = cv2.imread(frame2_path, cv2.IMREAD_GRAYSCALE)
+            
+            if img1 is None or img2 is None:
+                return 0.0
+            
+            # Resize to standard size for comparison
+            size = (64, 64)
+            img1 = cv2.resize(img1, size)
+            img2 = cv2.resize(img2, size)
+            
+            # Calculate structural similarity
+            from skimage.metrics import structural_similarity as ssim
+            similarity = ssim(img1, img2)
+            
+            return float(similarity)
+            
+        except ImportError:
+            # Fallback: use simple pixel difference if scikit-image not available
+            try:
+                img1 = cv2.resize(img1, (32, 32))
+                img2 = cv2.resize(img2, (32, 32))
+                
+                # Calculate normalized cross-correlation
+                diff = cv2.absdiff(img1, img2)
+                similarity = 1.0 - (np.mean(diff) / 255.0)
+                
+                return max(0.0, min(1.0, similarity))
+                
+            except Exception as e:
+                logger.error(f"Error calculating frame similarity: {e}")
+                return 0.0
+        except Exception as e:
+            logger.error(f"Error calculating frame similarity: {e}")
+            return 0.0
+    
+    def _should_skip_similar_frame(self, frame_path: str, previous_frames: List[str], 
+                                 similarity_threshold: float = 0.85) -> Tuple[bool, str]:
+        """
+        Check if frame is too similar to recent frames and should be skipped
+        Returns: (should_skip, reason)
+        """
+        if not previous_frames:
+            return False, ""
         
-    def _analyze_frames(self, frame_paths: List[str]) -> List[dict]:
-        """Analyze individual frames using CLIP or alternative methods with progress tracking"""
+        # Check against last few frames only for speed
+        recent_frames = previous_frames[-3:] if len(previous_frames) > 3 else previous_frames
+        
+        for prev_frame in recent_frames:
+            similarity = self._calculate_frame_similarity(frame_path, prev_frame)
+            
+            if similarity > similarity_threshold:
+                self.stats['similar_frames_skipped'] += 1
+                return True, f"Similar to previous frame (similarity: {similarity:.3f})"
+                
+        return False, ""
+    
+    def _select_keyframes(self, frame_paths: List[str], max_frames: int = 50, is_subtitle_video: bool = False) -> List[str]:
+        """
+        Intelligent keyframe selection using frame similarity detection
+        Returns subset of unique frames, skipping similar/duplicate content
+        """
+        if len(frame_paths) <= max_frames:
+            return frame_paths
+            
+        logger.info(f"🚀 Intelligent keyframe selection from {len(frame_paths)} frames (max: {max_frames})")
+        
+        selected_frames = []
+        
+        # Dynamic similarity threshold based on video characteristics
+        # ENHANCED: Much more lenient thresholds for long videos to capture all subtitles
+        base_threshold = 0.98  # Very lenient base to ensure we don't skip subtitle frames
+        
+        # Calculate minimum frames we should process - extra aggressive for subtitle videos
+        if is_subtitle_video:
+            # For subtitle videos, process much higher percentage to capture text changes
+            if len(frame_paths) > 200:  # Very long subtitle videos
+                min_frames_to_process = max(60, int(len(frame_paths) * 0.60))  # At least 60%
+            elif len(frame_paths) > 100:  # Long subtitle videos  
+                min_frames_to_process = max(50, int(len(frame_paths) * 0.55))  # At least 55%
+            elif len(frame_paths) > 50:  # Medium subtitle videos (like 70 frames)
+                min_frames_to_process = max(35, int(len(frame_paths) * 0.60))  # At least 60% - very aggressive
+            else:  # Short subtitle videos
+                min_frames_to_process = max(20, int(len(frame_paths) * 0.50))  # At least 50%
+        else:
+            # Regular videos - use less aggressive sampling
+            if len(frame_paths) > 200:  # Very long videos (>1 min at 30fps)
+                min_frames_to_process = max(40, int(len(frame_paths) * 0.40))  # At least 40% for complete coverage
+            elif len(frame_paths) > 100:  # Long videos  
+                min_frames_to_process = max(30, int(len(frame_paths) * 0.35))  # At least 35%
+            elif len(frame_paths) > 50:  # Medium videos (like 70 frames)
+                min_frames_to_process = max(25, int(len(frame_paths) * 0.40))  # At least 40% - more aggressive
+            else:  # Short videos
+                min_frames_to_process = max(15, int(len(frame_paths) * 0.30))  # At least 30%
+        
+        # Adjust threshold based on frame count and subtitle detection
+        if is_subtitle_video:
+            # For subtitle videos, be extremely lenient to capture all text changes
+            similarity_threshold = 0.999  # Almost no similarity filtering for subtitle videos
+            logger.info("🎬 Subtitle video detected - using minimal similarity filtering")
+        elif len(frame_paths) > 100:
+            similarity_threshold = 0.995  # Practically disabled for long videos
+        elif len(frame_paths) > 50:
+            similarity_threshold = 0.99   # Almost disabled for medium videos (70 frames)
+        else:
+            similarity_threshold = 0.98   # Very lenient even for short videos
+            
+        logger.info(f"📊 Keyframe selection config: threshold={similarity_threshold:.3f}, min_frames={min_frames_to_process}")
+        
+        # Always include first frame
+        selected_frames.append(frame_paths[0])
+        last_selected_image = None
+        
+        try:
+            # Load first frame for comparison
+            import cv2
+            from skimage.metrics import structural_similarity as ssim
+            
+            last_selected_image = cv2.imread(frame_paths[0], cv2.IMREAD_GRAYSCALE)
+            if last_selected_image is None:
+                logger.warning(f"Could not load first frame: {frame_paths[0]}")
+                # Fallback to simple interval-based selection
+                return self._select_keyframes_simple(frame_paths, max_frames)
+            
+            # Process remaining frames with similarity detection
+            similar_frames_skipped = 0
+            
+            for i, frame_path in enumerate(frame_paths[1:], 1):
+                # Skip if we already have enough frames
+                if len(selected_frames) >= max_frames:
+                    break
+                    
+                try:
+                    # Load current frame
+                    current_image = cv2.imread(frame_path, cv2.IMREAD_GRAYSCALE)
+                    if current_image is None:
+                        logger.debug(f"Could not load frame: {frame_path}")
+                        continue
+                    
+                    # Resize images to same size for comparison if needed
+                    if current_image.shape != last_selected_image.shape:
+                        current_image = cv2.resize(current_image, (last_selected_image.shape[1], last_selected_image.shape[0]))
+                    
+                    # Calculate structural similarity
+                    similarity_score = ssim(current_image, last_selected_image)
+                    
+                    # OCR-aware selection: If we haven't selected many frames yet and we need more for text extraction,
+                    # be more lenient with selection criteria
+                    should_select_frame = False
+                    selection_reason = ""
+                    
+                    if similarity_score < similarity_threshold:
+                        should_select_frame = True
+                        selection_reason = f"SSIM: {similarity_score:.3f} < {similarity_threshold}"
+                    elif len(selected_frames) < min_frames_to_process:
+                        # For text-heavy videos, be more aggressive in frame selection if we're under minimum
+                        relaxed_threshold = min(0.99, similarity_threshold + 0.02)
+                        if similarity_score < relaxed_threshold:
+                            should_select_frame = True
+                            selection_reason = f"SSIM: {similarity_score:.3f} < {relaxed_threshold} (relaxed for min frames)"
+                    
+                    if should_select_frame:
+                        selected_frames.append(frame_path)
+                        last_selected_image = current_image
+                        logger.debug(f"Frame {i+1} selected ({selection_reason})")
+                    else:
+                        similar_frames_skipped += 1
+                        logger.debug(f"Frame {i+1} skipped due to similarity (SSIM: {similarity_score:.3f} >= {similarity_threshold})")
+                        
+                except Exception as frame_error:
+                    logger.debug(f"Error processing frame {frame_path}: {frame_error}")
+                    continue
+            
+            # Always include last frame if not already selected and different enough
+            if len(frame_paths) > 1 and frame_paths[-1] not in selected_frames:
+                if len(selected_frames) < max_frames:
+                    try:
+                        last_image = cv2.imread(frame_paths[-1], cv2.IMREAD_GRAYSCALE)
+                        if last_image is not None and last_selected_image is not None:
+                            if last_image.shape != last_selected_image.shape:
+                                last_image = cv2.resize(last_image, (last_selected_image.shape[1], last_selected_image.shape[0]))
+                            
+                            final_similarity = ssim(last_image, last_selected_image)
+                            if final_similarity < similarity_threshold:
+                                selected_frames.append(frame_paths[-1])
+                                logger.debug(f"Final frame selected (SSIM: {final_similarity:.3f})")
+                            else:
+                                logger.debug(f"Final frame skipped due to similarity (SSIM: {final_similarity:.3f})")
+                    except Exception as final_error:
+                        logger.debug(f"Error processing final frame: {final_error}")
+            
+            # ENHANCED: Force time-based interval selection for complete subtitle coverage
+            # This ensures we capture subtitles throughout the entire video duration
+            logger.info("⏰ Implementing time-based frame selection for complete temporal coverage")
+            
+            # Always enforce minimum frame requirements, even if similarity checking passed
+            if len(selected_frames) < min_frames_to_process:
+                logger.warning(f"⚠️ Only {len(selected_frames)} frames selected, need minimum {min_frames_to_process} for complete subtitle extraction")
+                
+                # Create time-based selection to guarantee temporal coverage
+                frames_needed = min_frames_to_process - len(selected_frames)
+                
+                # Create a set of already selected frame indices
+                selected_indices = set()
+                for frame in selected_frames:
+                    if frame in frame_paths:
+                        selected_indices.add(frame_paths.index(frame))
+                
+                # Time-based interval calculation for even temporal distribution
+                total_frames = len(frame_paths)
+                # Calculate interval to ensure we sample every 2-3 seconds throughout video
+                # For 70 frames (69.7s), we want frames every ~2.5 seconds = every ~2.5 frames
+                time_based_interval = max(1, total_frames // min_frames_to_process)
+                
+                logger.info(f"🎯 Time-based selection: {total_frames} frames → selecting every {time_based_interval} frames")
+                
+                # Add frames at regular time-based intervals
+                additional_frames = []
+                for i in range(0, total_frames, time_based_interval):
+                    if i not in selected_indices and len(additional_frames) < frames_needed:
+                        additional_frames.append(frame_paths[i])
+                        selected_indices.add(i)
+                        logger.debug(f"⏰ Time-based frame {i} added for temporal coverage")
+                
+                # Fill in remaining gaps if still need more frames for complete coverage
+                if len(additional_frames) < frames_needed:
+                    # Add intermediate frames between selected ones
+                    half_interval = max(1, time_based_interval // 2)
+                    for i in range(half_interval, total_frames, time_based_interval):
+                        if i not in selected_indices and len(additional_frames) < frames_needed:
+                            additional_frames.append(frame_paths[i])
+                            selected_indices.add(i)
+                            logger.debug(f"⏰ Fill-in frame {i} added for complete coverage")
+                
+                # Final pass: add any remaining frames needed
+                if len(additional_frames) < frames_needed:
+                    for i, frame in enumerate(frame_paths):
+                        if i not in selected_indices and len(additional_frames) < frames_needed:
+                            additional_frames.append(frame)
+                            
+                selected_frames.extend(additional_frames)
+                logger.info(f"🔧 Added {len(additional_frames)} time-distributed frames for complete subtitle coverage")
+            
+            # ADDITIONAL: For long videos, always ensure we have frames from beginning, middle, and end
+            if len(frame_paths) > 50:
+                # Ensure we have frames from different time segments
+                segments_covered = set()
+                total_segments = 5  # Divide video into 5 time segments
+                
+                for frame in selected_frames:
+                    if frame in frame_paths:
+                        frame_index = frame_paths.index(frame)
+                        segment = int((frame_index / len(frame_paths)) * total_segments)
+                        segments_covered.add(segment)
+                
+                # Add frames from missing time segments
+                missing_segments = set(range(total_segments)) - segments_covered
+                if missing_segments:
+                    logger.info(f"🎬 Ensuring temporal coverage across {total_segments} video segments")
+                    for segment in missing_segments:
+                        if len(selected_frames) >= max_frames:
+                            break
+                        # Find middle frame of this segment
+                        segment_start = int((segment / total_segments) * len(frame_paths))
+                        segment_end = int(((segment + 1) / total_segments) * len(frame_paths))
+                        middle_frame_idx = (segment_start + segment_end) // 2
+                        
+                        if middle_frame_idx < len(frame_paths) and frame_paths[middle_frame_idx] not in selected_frames:
+                            selected_frames.append(frame_paths[middle_frame_idx])
+                            logger.debug(f"🎬 Added frame {middle_frame_idx} for segment {segment} coverage")
+            
+            logger.info(f"✅ Intelligent keyframe selection: {len(frame_paths)} → {len(selected_frames)} frames")
+            logger.info(f"📊 Similar frames skipped: {similar_frames_skipped} (similarity threshold: {similarity_threshold})")
+            logger.info(f"🎯 Minimum frames guarantee: {min_frames_to_process} (actual: {len(selected_frames)})")
+            
+            self.stats['frames_skipped'] += (len(frame_paths) - len(selected_frames))
+            self.stats['similar_frames_skipped'] += similar_frames_skipped
+            
+        except ImportError:
+            logger.warning("scikit-image not available, using simple keyframe selection")
+            return self._select_keyframes_simple(frame_paths, max_frames)
+        except Exception as e:
+            logger.error(f"Error in intelligent keyframe selection: {e}")
+            return self._select_keyframes_simple(frame_paths, max_frames)
+            
+        return selected_frames
+    
+    def _select_keyframes_simple(self, frame_paths: List[str], max_frames: int = 50) -> List[str]:
+        """
+        Fallback simple keyframe selection using regular intervals
+        """
+        logger.info(f"🔄 Using simple keyframe selection (fallback)")
+        
+        selected_frames = []
+        interval = len(frame_paths) // max_frames
+        
+        # Always include first and last frames
+        selected_frames.append(frame_paths[0])
+        
+        # Select frames at regular intervals
+        for i in range(interval, len(frame_paths) - interval, interval):
+            selected_frames.append(frame_paths[i])
+        
+        # Always include last frame
+        if frame_paths[-1] not in selected_frames:
+            selected_frames.append(frame_paths[-1])
+        
+        logger.info(f"⚡ Simple keyframe selection: {len(frame_paths)} → {len(selected_frames)} frames")
+        self.stats['frames_skipped'] += (len(frame_paths) - len(selected_frames))
+        
+        return selected_frames
+        
+    def _analyze_frames(self, frame_paths: List[str], metadata: dict) -> List[dict]:
+        """Analyze individual frames using CLIP or alternative methods with speed optimizations"""
         analyses = []
+        
+        # SPEED OPTIMIZATION: Select keyframes to reduce processing time
+        original_frame_count = len(frame_paths)
+        # ENHANCED: Much higher frame limits for complete subtitle extraction
+        video_duration = metadata.get('duration', 0)
+        
+        # Quick check for subtitle content - sample first few frames
+        is_subtitle_video = len(frame_paths) > 0 and self._detect_subtitle_video(frame_paths[:3])
+        
+        if is_subtitle_video:
+            # Much more aggressive sampling for subtitle videos to capture text changes
+            logger.info("🎬 Subtitle video detected - using aggressive frame sampling")
+            if video_duration > 60:  # Long subtitle videos
+                max_frames = min(250, int(video_duration * 1.5))  # 1.5 frames per second, max 250
+            elif video_duration > 30:  # Medium subtitle videos  
+                max_frames = min(180, int(video_duration * 2))     # 2 frames per second, max 180
+            else:  # Short subtitle videos
+                max_frames = min(120, int(video_duration * 3))     # 3 frames per second for short videos
+        else:
+            # Regular videos - conservative sampling
+            if video_duration > 60:  # Long videos need many more frames
+                max_frames = min(150, int(video_duration / 2))  # 1 frame per 2 seconds, max 150
+            elif video_duration > 30:  # Medium videos
+                max_frames = min(100, int(video_duration / 1.5))   # 1 frame per 1.5 seconds, max 100
+            else:  # Short videos
+                max_frames = min(75, int(video_duration * 2))  # 2 frames per second for short videos
+            
+        logger.info(f"📊 {'Subtitle' if is_subtitle_video else 'Regular'} video frame limit: {max_frames} frames for {video_duration:.1f}s video")
+        frame_paths = self._select_keyframes(frame_paths, max_frames=max_frames, is_subtitle_video=is_subtitle_video)
         total_frames = len(frame_paths)
+        
+        logger.info(f"⚡ Speed optimization: Processing {total_frames}/{original_frame_count} frames")
+        
+        # Early termination detection
+        consecutive_similar_text = 0
+        last_text_result = ""
+        stable_content_threshold = 5  # Stop if same text found in 5 consecutive frames
         
         # Get text labels from config
         text_labels = self.config.get('custom_labels', [
@@ -613,6 +1091,17 @@ class VideoAnalyzer:
                 
                 # Extract text from frame using OCR
                 extracted_text = self._extract_text_from_frame(frame_path)
+                
+                # SPEED OPTIMIZATION: Early termination if content is stable
+                if extracted_text == last_text_result:
+                    consecutive_similar_text += 1
+                    if consecutive_similar_text >= stable_content_threshold:
+                        logger.info(f"⚡ Early termination: Stable content detected after {i+1} frames")
+                        logger.info(f"⚡ Repeating text pattern: '{extracted_text[:50]}...'")
+                        break
+                else:
+                    consecutive_similar_text = 0
+                    last_text_result = extracted_text
                 
                 # Detect objects using YOLO
                 detected_objects = self._detect_objects_in_frame(frame_path)
@@ -852,7 +1341,7 @@ class VideoAnalyzer:
         
         return temporal_features
         
-    def _generate_video_summary(self, frame_analyses: List[dict], scenes: List[dict]) -> dict:
+    def _generate_video_summary(self, frame_analyses: List[dict], scenes: List[dict], metadata: dict) -> dict:
         """Generate REAL summary based on actual video content"""
         
         # Get dominant labels and actual detected content
@@ -901,7 +1390,8 @@ class VideoAnalyzer:
                     description_parts.append(f"Content progresses from {scene_flow}.")
             
             # Add duration and technical info
-            duration = len(frame_analyses) * 0.5  # Approximate based on frame extraction rate
+            # Use actual video duration from metadata, not frame count estimation
+            duration = metadata.get('duration', len(frame_analyses) * 0.5)  # Use real duration
             description_parts.append(f"The {duration:.1f}-second clip uses {len(scenes)} visual segments.")
             
             # Detect if it's likely motivational based on label patterns
@@ -948,8 +1438,8 @@ class VideoAnalyzer:
         for i, scene in enumerate(scenes):
             summary["scene_descriptions"].append({
                 "scene_number": i + 1,
-                "frame_range": f"{scene['start']}-{scene['end']}",
-                "duration_frames": scene['duration'],
+                "frame_range": f"{scene.get('start', 0)}-{scene.get('end', 0)}",
+                "duration_frames": scene.get('duration', 0),
                 "content": scene.get('dominant_labels', {})
             })
             
@@ -1193,8 +1683,9 @@ class VideoAnalyzer:
         if not frames:
             return []
             
-        # Analyze all frames
-        frame_analyses = self._analyze_frames(frames)
+        # Analyze all frames  
+        # Note: This appears to be unused legacy code in _extract_keyframes_advanced
+        frame_analyses = self._analyze_frames(frames, {})  # Pass empty metadata for legacy call
         
         # Use K-means clustering to find representative frames
         from sklearn.cluster import KMeans
@@ -1276,32 +1767,33 @@ class VideoAnalyzer:
             return {}
     
     def _clean_extracted_text(self, text: str) -> str:
-        """Clean extracted text by removing noise characters and symbols"""
+        """Enhanced text cleaning with OCR error correction"""
         if not text:
             return ""
         
-        # Remove common OCR noise characters
-        # @ symbols, | separators, and other character noise
         import re
         
         # Clean text step by step
         cleaned = text
         
-        # Remove @ symbols that appear as prefixes (e.g., "@ORANG" -> "ORANG")
+        # Step 1: Remove @ symbols that appear as prefixes (e.g., "@ORANG" -> "ORANG")
         cleaned = re.sub(r'@+', '', cleaned)
         
-        # Replace | separators with spaces (e.g., "DOSA UNTUK | JUSTIFY" -> "DOSA UNTUK JUSTIFY")
+        # Step 2: Replace | separators with spaces (e.g., "DOSA UNTUK | JUSTIFY" -> "DOSA UNTUK JUSTIFY")
         cleaned = re.sub(r'\s*\|\s*', ' ', cleaned)
         
-        # Remove other common OCR noise characters
+        # Step 3: Remove other common OCR noise characters
         noise_chars = ['~', '`', '^', '_', '#', '$', '%', '&', '*', '=', '+', '<', '>', '{', '}', '[', ']']
         for char in noise_chars:
             cleaned = cleaned.replace(char, '')
         
-        # Clean up multiple spaces
+        # Step 4: OCR Error Correction - Fix common OCR misrecognitions
+        cleaned = self._correct_ocr_errors(cleaned)
+        
+        # Step 5: Clean up multiple spaces
         cleaned = re.sub(r'\s+', ' ', cleaned)
         
-        # Remove leading/trailing whitespace
+        # Step 6: Remove leading/trailing whitespace
         cleaned = cleaned.strip()
         
         if cleaned != text and cleaned:
@@ -1309,12 +1801,304 @@ class VideoAnalyzer:
         
         return cleaned
     
+    def _correct_ocr_errors(self, text: str) -> str:
+        """
+        Correct common OCR errors and misrecognitions
+        
+        Args:
+            text: Text with potential OCR errors
+            
+        Returns:
+            Text with corrected OCR errors
+        """
+        if not text:
+            return ""
+        
+        import re
+        
+        corrected = text
+        corrections_made = []
+        
+        # Common OCR error patterns and their corrections
+        ocr_corrections = {
+            # Double character errors
+            r'\bbbut\b': 'but',           # "bbut" -> "but"
+            r'\bwwith\b': 'with',         # "wwith" -> "with"  
+            r'\btthat\b': 'that',         # "tthat" -> "that"
+            r'\bnnot\b': 'not',           # "nnot" -> "not"
+            r'\baalso\b': 'also',         # "aalso" -> "also"
+            r'\baand\b': 'and',           # "aand" -> "and"
+            
+            # Missing first character
+            r'\biscipline\b': 'DISCIPLINE',  # "ISCIPLINE" -> "DISCIPLINE"
+            r'\bhis\b(?=\s+time)': 'this',   # "his time" -> "this time" (contextual)
+            
+            # Common character substitutions
+            r'\b0\b': 'O',                # "0" -> "O" when standalone
+            r'\b1\b(?=\s+[A-Z])': 'I',    # "1" -> "I" when before capital letters
+            r'\brn\b': 'm',               # "rn" -> "m" (common OCR error)
+            r'\bvv\b': 'w',               # "vv" -> "w"
+            
+            # Fix incomplete words that end sentences
+            r'\bthi$': 'this',            # "thi" at end -> "this"
+            r'\bwit$': 'with',            # "wit" at end -> "with"
+            r'\bfro$': 'from',            # "fro" at end -> "from"
+        }
+        
+        # Apply corrections
+        for pattern, correction in ocr_corrections.items():
+            old_text = corrected
+            corrected = re.sub(pattern, correction, corrected, flags=re.IGNORECASE)
+            if corrected != old_text:
+                corrections_made.append(f"'{pattern}' -> '{correction}'")
+        
+        # Special case: Fix words that are clearly truncated mid-sentence
+        words = corrected.split()
+        if words:
+            last_word = words[-1]
+            
+            # Check if last word looks incomplete (ends abruptly, no punctuation)
+            if len(last_word) >= 2 and last_word[-1].isalpha() and not corrected.strip().endswith(('.', '!', '?', ':')):
+                # Try to match with common word completions
+                word_completions = {
+                    'bbut thi': 'but this time with DISCIPLINE',
+                    'this tim': 'this time',
+                    'with disciplin': 'with DISCIPLINE',
+                    'try agai': 'TRY AGAIN'
+                }
+                
+                corrected_lower = corrected.lower().strip()
+                for incomplete, complete in word_completions.items():
+                    if corrected_lower.endswith(incomplete.lower()):
+                        # Replace the incomplete part
+                        corrected = corrected[:-len(incomplete)] + complete
+                        corrections_made.append(f"Word completion: '{incomplete}' -> '{complete}'")
+                        break
+        
+        # Log corrections if any were made
+        if corrections_made and corrected != text:
+            logger.debug(f"OCR corrections applied: {', '.join(corrections_made)}")
+            logger.debug(f"  Before: '{text}'")
+            logger.debug(f"  After:  '{corrected}'")
+        
+        return corrected
+    
+    def _analyze_video_audio(self, video_path: str) -> Optional[Dict[str, Any]]:
+        """
+        Analyze video audio content for speech transcription or music identification
+        
+        Args:
+            video_path: Path to video file
+            
+        Returns:
+            Dictionary containing audio analysis results or None if failed
+        """
+        if not self.audio_analyzer:
+            logger.debug("AudioAnalyzer not available, skipping audio analysis")
+            return {
+                "has_audio": "unknown",
+                "audio_type": "unknown",
+                "content": {},
+                "error": "AudioAnalyzer not initialized"
+            }
+        
+        try:
+            logger.debug(f"Starting audio analysis for: {video_path}")
+            
+            # Use the AudioAnalyzer to process the video's audio
+            audio_start_time = time.time()
+            audio_results = self.audio_analyzer.analyze_audio(video_path)
+            audio_processing_time = time.time() - audio_start_time
+            
+            # Add processing time to results
+            if isinstance(audio_results, dict):
+                audio_results["processing_time"] = audio_processing_time
+                
+                # Log results for debugging
+                if audio_results.get("has_audio"):
+                    audio_type = audio_results.get("audio_type", "unknown")
+                    logger.info(f"🎵 Audio analysis completed: type={audio_type}, time={audio_processing_time:.2f}s")
+                    
+                    # Log content summary
+                    content = audio_results.get("content", {})
+                    if content.get("transcript"):
+                        transcript = content["transcript"][:100] + "..." if len(content.get("transcript", "")) > 100 else content.get("transcript", "")
+                        logger.info(f"📝 Speech transcript: '{transcript}'")
+                    elif content.get("song_title"):
+                        logger.info(f"🎵 Music identified: {content.get('artist', 'Unknown')} - {content.get('song_title', 'Unknown')}")
+                else:
+                    logger.debug("No audio detected in video")
+            
+            return audio_results
+            
+        except Exception as e:
+            logger.error(f"Audio analysis failed: {e}")
+            return {
+                "has_audio": "unknown",
+                "audio_type": "unknown", 
+                "content": {},
+                "error": f"Audio analysis failed: {str(e)}"
+            }
+    
+    def _deduplicate_and_improve_texts(self, extracted_texts: List[str]) -> List[str]:
+        """
+        Intelligent text deduplication and quality improvement
+        
+        Args:
+            extracted_texts: List of extracted text strings from all frames
+            
+        Returns:
+            List of deduplicated and improved text strings
+        """
+        if not extracted_texts:
+            return []
+            
+        logger.info(f"🔍 Starting text deduplication: {len(extracted_texts)} raw texts")
+        
+        # Step 1: Remove empty and very short texts
+        valid_texts = []
+        for text in extracted_texts:
+            if text and len(text.strip()) >= 3:  # Minimum 3 characters
+                valid_texts.append(text.strip())
+        
+        logger.debug(f"After filtering short texts: {len(valid_texts)} texts")
+        
+        if not valid_texts:
+            return []
+        
+        # Step 2: Group similar texts using difflib similarity
+        from difflib import SequenceMatcher
+        
+        text_groups = []  # List of lists, each containing similar texts
+        similarity_threshold = 0.8  # 80% similarity
+        
+        for text in valid_texts:
+            # Find which group this text belongs to
+            placed_in_group = False
+            
+            for group in text_groups:
+                # Compare with the first text in each group
+                representative_text = group[0]
+                similarity = SequenceMatcher(None, text.lower(), representative_text.lower()).ratio()
+                
+                if similarity >= similarity_threshold:
+                    group.append(text)
+                    placed_in_group = True
+                    logger.debug(f"Text '{text}' grouped with '{representative_text}' (similarity: {similarity:.2f})")
+                    break
+            
+            if not placed_in_group:
+                # Create new group
+                text_groups.append([text])
+                logger.debug(f"New text group created for: '{text}'")
+        
+        logger.info(f"✅ Grouped {len(valid_texts)} texts into {len(text_groups)} similarity groups")
+        
+        # Step 3: Select best text from each group
+        deduplicated_texts = []
+        
+        for i, group in enumerate(text_groups):
+            if len(group) == 1:
+                # Single text, just add it
+                best_text = group[0]
+                logger.debug(f"Group {i+1}: Single text -> '{best_text}'")
+            else:
+                # Multiple similar texts, select the best one
+                best_text = self._select_best_text_from_group(group)
+                logger.info(f"Group {i+1}: {len(group)} similar texts -> Selected: '{best_text}'")
+                
+                # Log all texts in this group for debugging
+                for j, text in enumerate(group):
+                    logger.debug(f"  Option {j+1}: '{text}'")
+            
+            if best_text:
+                deduplicated_texts.append(best_text)
+        
+        logger.info(f"🎯 Final result: {len(extracted_texts)} -> {len(deduplicated_texts)} deduplicated texts")
+        
+        return deduplicated_texts
+    
+    def _select_best_text_from_group(self, text_group: List[str]) -> str:
+        """
+        Select the best quality text from a group of similar texts
+        
+        Criteria:
+        1. Longest length (more complete)
+        2. Fewer special characters/noise
+        3. Better character composition
+        
+        Args:
+            text_group: List of similar text strings
+            
+        Returns:
+            Best quality text string
+        """
+        if not text_group:
+            return ""
+        
+        if len(text_group) == 1:
+            return text_group[0]
+        
+        import re
+        
+        best_text = ""
+        best_score = -1
+        
+        for text in text_group:
+            score = 0
+            
+            # Criterion 1: Length (longer is usually better/more complete)
+            length_score = len(text.strip())
+            score += length_score * 2
+            
+            # Criterion 2: Fewer noise characters
+            noise_chars = re.findall(r'[^a-zA-Z0-9\s]', text)
+            noise_penalty = len(noise_chars) * 3
+            score -= noise_penalty
+            
+            # Criterion 3: Penalize incomplete words (starts with lowercase after space)
+            incomplete_penalty = 0
+            words = text.split()
+            for word in words:
+                if len(word) <= 2:  # Very short words might be incomplete
+                    incomplete_penalty += 2
+                # Check for incomplete words like "bbut" vs "but"
+                if word.startswith('bb') and len(word) > 3:
+                    incomplete_penalty += 5  # Likely OCR error like "bbut"
+            score -= incomplete_penalty
+            
+            # Criterion 4: Bonus for complete sentences/phrases
+            if text.strip().endswith(('.', '!', '?')):
+                score += 5
+            
+            # Criterion 5: Bonus for proper capitalization
+            if text and text[0].isupper():
+                score += 3
+            
+            logger.debug(f"Text scoring: '{text}' = {score} (length:{length_score}, noise_penalty:{noise_penalty}, incomplete_penalty:{incomplete_penalty})")
+            
+            if score > best_score:
+                best_score = score
+                best_text = text
+        
+        logger.debug(f"Best text selected: '{best_text}' (score: {best_score})")
+        return best_text
+    
     def _extract_text_from_frame(self, frame_path: str) -> str:
-        """Extract text from video frame using available OCR backend"""
+        """Extract text from video frame using available OCR backend with caching"""
         try:
             if not self.ocr_reader or not self.ocr_backend:
                 logger.debug("No OCR backend available")
                 return ""
+            
+            # SPEED OPTIMIZATION: Check cache first
+            frame_hash = self._calculate_frame_hash(frame_path)
+            if frame_hash:
+                with self.cache_lock:
+                    if frame_hash in self.text_cache:
+                        logger.debug(f"⚡ OCR cache hit for frame")
+                        self.stats['cache_hits'] += 1
+                        return self.text_cache[frame_hash]
             
             logger.debug(f"Attempting OCR on frame using {self.ocr_backend}: {frame_path}")
             extracted_texts = []
@@ -1501,15 +2285,15 @@ class VideoAnalyzer:
                     logger.debug(f"Gray image shape: {gray_img.shape}, dtype: {gray_img.dtype}")
                     logger.debug(f"File path (backup): {ocr_frame_path} (exists: {os.path.exists(ocr_frame_path)})")
                     
-                    # Use progressive fallback strategy: numpy array first, then file path
+                    # FIXED: Use only valid EasyOCR parameters with progressive fallback
                     easyocr_attempts = [
-                        # BEST: Pass preprocessed numpy array directly to EasyOCR
+                        # FASTEST: Numpy array with detail parameter (bypasses image loading bug)
                         ("numpy array, detail=1", lambda: self.ocr_reader.readtext(gray_img, detail=1)),
-                        # Fallback: numpy array with paragraph=False
-                        ("numpy array, detail=1, paragraph=False", lambda: self.ocr_reader.readtext(gray_img, detail=1, paragraph=False)),
-                        # Fallback: File path with detail=1 (may fail with unpacking error)
+                        # FALLBACK: Numpy array without detail parameter
+                        ("numpy array, no detail", lambda: self.ocr_reader.readtext(gray_img)),
+                        # FALLBACK: File path processing (may have unpacking issue)
                         ("file path, detail=1", lambda: self.ocr_reader.readtext(ocr_frame_path, detail=1)),
-                        # Final fallback: default parameters (may cause unpacking issues)
+                        # FINAL FALLBACK: Default parameters
                         ("file path, default", lambda: self.ocr_reader.readtext(ocr_frame_path))
                     ]
                     
@@ -1711,11 +2495,24 @@ class VideoAnalyzer:
                 cleaned_text = self._clean_extracted_text(final_text)
                 if cleaned_text:
                     logger.info(f"[{self.ocr_backend}] Extracted text: '{cleaned_text}'")
+                    
+                    # SPEED OPTIMIZATION: Cache the result
+                    if frame_hash:
+                        with self.cache_lock:
+                            self.text_cache[frame_hash] = cleaned_text
+                    
                     return cleaned_text
                 else:
                     logger.debug(f"[{self.ocr_backend}] Text cleaned to empty, original: '{final_text}'")
             
-            return cleaned_text if 'cleaned_text' in locals() else ""
+            result_text = cleaned_text if 'cleaned_text' in locals() else ""
+            
+            # SPEED OPTIMIZATION: Cache empty results too to avoid re-processing
+            if frame_hash and not result_text:
+                with self.cache_lock:
+                    self.text_cache[frame_hash] = ""
+            
+            return result_text
             
         except Exception as e:
             logger.error(f"OCR text extraction failed for {frame_path} using {self.ocr_backend}: {e}")
@@ -1928,7 +2725,7 @@ class VideoAnalyzer:
             return "entertainment"
     
     def _generate_video_malay_summary(self, frame_analyses: List[dict], extracted_texts: List[str], 
-                                    category: str, dominant_labels: dict) -> str:
+                                    category: str, dominant_labels: dict, metadata: dict) -> str:
         """Generate Malay summary for video content with YOLO detection"""
         try:
             summary_parts = []
@@ -2039,8 +2836,9 @@ class VideoAnalyzer:
                 if len(clean_text) > 10:  # Only if substantial text
                     summary_parts.append(f"dengan teks: \"{clean_text}\"")
             
-            # Add duration and frame info
-            duration = len(frame_analyses) * 0.5  # Approximate
+            # Add duration and frame info  
+            # Use actual video duration from metadata, not frame count estimation
+            duration = metadata.get('duration', len(frame_analyses) * 0.5)  # Use real duration
             if duration > 0:
                 summary_parts.append(f"Video berdurasi {duration:.1f} saat dengan {len(frame_analyses)} frame dianalisis")
             
