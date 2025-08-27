@@ -47,14 +47,16 @@ try:
     from paddleocr import PaddleOCR
     import paddle  # Correct module name
     PADDLEOCR_AVAILABLE = True
-    OCR_BACKEND = "paddleocr"
-    logger.info(f"PaddleOCR loaded successfully with PaddlePaddle {paddle.__version__}")
+    logger.info(f"PaddleOCR import successful")
 except ImportError as e:
     PADDLEOCR_AVAILABLE = False
     logger.warning(f"PaddleOCR not available: {e}")
 except Exception as e:
     PADDLEOCR_AVAILABLE = False
-    logger.error(f"PaddleOCR initialization error: {e}")
+    logger.error(f"PaddleOCR import error: {e}")
+
+# Don't set OCR_BACKEND here - let it be determined during initialization
+OCR_BACKEND = None
 
 # Try EasyOCR (always check availability regardless of PaddleOCR status)
 EASYOCR_AVAILABLE = False
@@ -82,8 +84,27 @@ except Exception as e:
     PYTESSERACT_AVAILABLE = False
     logger.error(f"Pytesseract initialization error: {e}")
 
+# Set default OCR backend based on availability (priority: Pytesseract > PaddleOCR > EasyOCR)
+# Pytesseract works reliably in API environment while PaddleOCR has dependency issues
+if PYTESSERACT_AVAILABLE:
+    OCR_BACKEND = "pytesseract"
+elif PADDLEOCR_AVAILABLE:
+    OCR_BACKEND = "paddleocr"
+elif EASYOCR_AVAILABLE:
+    OCR_BACKEND = "easyocr"
+else:
+    OCR_BACKEND = None
+    
+logger.info("OCR backends available for initialization:")
+if PADDLEOCR_AVAILABLE:
+    logger.info("  ✓ PaddleOCR")
+if EASYOCR_AVAILABLE:
+    logger.info("  ✓ EasyOCR")
+if PYTESSERACT_AVAILABLE:
+    logger.info("  ✓ Pytesseract")
+    
 if OCR_BACKEND:
-    logger.success(f"OCR Backend selected: {OCR_BACKEND}")
+    logger.info(f"Default OCR backend selected: {OCR_BACKEND}")
 else:
     logger.warning("No OCR backend available - text extraction will be disabled")
 
@@ -170,18 +191,21 @@ class VideoAnalyzer:
             # Try OCR backends in priority order with proper fallback
             ocr_backends_to_try = []
             
+            # Add primary backend first
             if OCR_BACKEND == "paddleocr" and PADDLEOCR_AVAILABLE:
                 ocr_backends_to_try.append(("paddleocr", "PaddleOCR"))
-            if EASYOCR_AVAILABLE:
+            elif OCR_BACKEND == "easyocr" and EASYOCR_AVAILABLE:
                 ocr_backends_to_try.append(("easyocr", "EasyOCR"))
-            if PYTESSERACT_AVAILABLE:
-                ocr_backends_to_try.append(("pytesseract", "Pytesseract"))
-                
-            # If primary backend is not paddleocr, put it first
-            if OCR_BACKEND == "easyocr" and EASYOCR_AVAILABLE:
-                ocr_backends_to_try = [("easyocr", "EasyOCR")] + [b for b in ocr_backends_to_try if b[0] != "easyocr"]
             elif OCR_BACKEND == "pytesseract" and PYTESSERACT_AVAILABLE:
-                ocr_backends_to_try = [("pytesseract", "Pytesseract")] + [b for b in ocr_backends_to_try if b[0] != "pytesseract"]
+                ocr_backends_to_try.append(("pytesseract", "Pytesseract"))
+            
+            # Add fallback backends
+            if PADDLEOCR_AVAILABLE and ("paddleocr", "PaddleOCR") not in ocr_backends_to_try:
+                ocr_backends_to_try.append(("paddleocr", "PaddleOCR"))
+            if EASYOCR_AVAILABLE and ("easyocr", "EasyOCR") not in ocr_backends_to_try:
+                ocr_backends_to_try.append(("easyocr", "EasyOCR"))
+            if PYTESSERACT_AVAILABLE and ("pytesseract", "Pytesseract") not in ocr_backends_to_try:
+                ocr_backends_to_try.append(("pytesseract", "Pytesseract"))
                 
             # Try each backend until one works
             for backend_name, backend_display in ocr_backends_to_try:
@@ -194,10 +218,20 @@ class VideoAnalyzer:
                         if not PADDLEOCR_AVAILABLE:
                             raise ImportError("PaddleOCR not available")
                         
-                        logger.debug("Creating PaddleOCR instance...")
-                        self.ocr_reader = PaddleOCR(use_gpu=False, show_log=False)
-                        self.ocr_backend = "paddleocr"
-                        logger.success("PaddleOCR initialized successfully")
+                        try:
+                            logger.debug("Creating PaddleOCR instance with simple initialization...")
+                            # Use simple initialization like test_video_ocr.py
+                            self.ocr_reader = PaddleOCR()
+                            self.ocr_backend = "paddleocr"
+                            logger.success("PaddleOCR initialized successfully")
+                                
+                        except Exception as paddle_error:
+                            logger.error(f"PaddleOCR simple initialization failed: {type(paddle_error).__name__}: {paddle_error}")
+                            if "dependency error" in str(paddle_error).lower():
+                                logger.error("PaddleOCR dependency issue: API server environment may be missing required dependencies.")
+                                logger.error("This works in test_video_ocr.py but fails in API server - check environment differences.")
+                            # Don't break, try next backend
+                            continue
                         
                         # Test the reader with a simple operation
                         logger.debug("Testing PaddleOCR functionality...")
@@ -211,7 +245,15 @@ class VideoAnalyzer:
                             
                         logger.debug("Creating EasyOCR Reader instance...")
                         import easyocr
-                        self.ocr_reader = easyocr.Reader(['en'], gpu=False, verbose=False)
+                        # Try different EasyOCR configurations to prevent unpacking errors
+                        try:
+                            # Try with detail=1 first (returns [bbox, text, confidence])
+                            self.ocr_reader = easyocr.Reader(['en'], gpu=False, verbose=False)
+                            # Test readtext with detail parameter
+                            logger.debug("EasyOCR Reader created, will use detail=1 for readtext calls")
+                        except Exception as easy_error:
+                            logger.error(f"EasyOCR Reader creation failed: {easy_error}")
+                            raise
                         self.ocr_backend = "easyocr"  
                         logger.success("EasyOCR initialized successfully")
                         
@@ -1217,8 +1259,26 @@ class VideoAnalyzer:
                 # EasyOCR returns format: [[bbox, text, confidence]]
                 try:
                     logger.debug(f"Running EasyOCR on frame: {frame_path}")
-                    results = self.ocr_reader.readtext(frame_path)
-                    logger.debug(f"EasyOCR raw results: {type(results)}, length: {len(results) if results else 0}")
+                    
+                    # Try EasyOCR readtext with error handling
+                    try:
+                        results = self.ocr_reader.readtext(frame_path)
+                        logger.debug(f"EasyOCR raw results: {type(results)}, length: {len(results) if results else 0}")
+                        
+                        # Debug: Log the first few results to understand format
+                        if results:
+                            for idx, result in enumerate(results[:2]):  # Log first 2 results
+                                logger.debug(f"EasyOCR result sample #{idx}: {result} (type: {type(result)}, len: {len(result) if hasattr(result, '__len__') else 'N/A'})")
+                    except Exception as readtext_error:
+                        logger.error(f"EasyOCR readtext call failed: {type(readtext_error).__name__}: {readtext_error}")
+                        # Try alternative EasyOCR parameters
+                        try:
+                            logger.debug("Trying EasyOCR with different parameters...")
+                            results = self.ocr_reader.readtext(frame_path, paragraph=False)
+                            logger.debug(f"EasyOCR alternative results: {type(results)}, length: {len(results) if results else 0}")
+                        except Exception as alt_error:
+                            logger.error(f"EasyOCR alternative call also failed: {alt_error}")
+                            results = []
                     
                     if results:
                         logger.debug(f"EasyOCR found {len(results)} text elements")
@@ -1231,31 +1291,40 @@ class VideoAnalyzer:
                                 text = ""
                                 confidence = 0.0
                                 
-                                # Handle different EasyOCR result formats
-                                if isinstance(result, (list, tuple)):
-                                    if len(result) >= 3:
-                                        # Standard format: [bbox, text, confidence]
-                                        bbox, text, confidence = result[0], result[1], result[2]
-                                        logger.debug(f"Standard format - bbox: {type(bbox)}, text: '{text}', confidence: {confidence}")
-                                    elif len(result) == 2:
-                                        # Alternative format: [text, confidence] 
-                                        text, confidence = result[0], result[1]
-                                        logger.debug(f"Alternative format - text: '{text}', confidence: {confidence}")
-                                    elif len(result) == 1:
-                                        # Just text in list
-                                        text = result[0]
+                                # Handle different EasyOCR result formats with safe unpacking
+                                try:
+                                    if isinstance(result, (list, tuple)):
+                                        if len(result) >= 3:
+                                            # Standard format: [bbox, text, confidence]
+                                            bbox = result[0]
+                                            text = result[1] 
+                                            confidence = result[2]
+                                            logger.debug(f"Standard format - bbox: {type(bbox)}, text: '{text}', confidence: {confidence}")
+                                        elif len(result) == 2:
+                                            # Alternative format: [text, confidence] 
+                                            text = result[0]
+                                            confidence = result[1]
+                                            logger.debug(f"Alternative format - text: '{text}', confidence: {confidence}")
+                                        elif len(result) == 1:
+                                            # Just text in list
+                                            text = result[0]
+                                            confidence = 1.0
+                                            logger.debug(f"Single text format - text: '{text}'")
+                                        else:
+                                            logger.debug(f"Unexpected list/tuple length: {len(result)}")
+                                            continue
+                                    elif isinstance(result, str):
+                                        # Just text as string, assume high confidence
+                                        text = result
                                         confidence = 1.0
-                                        logger.debug(f"Single text format - text: '{text}'")
+                                        logger.debug(f"String format - text: '{text}'")
                                     else:
-                                        logger.debug(f"Unexpected list/tuple length: {len(result)}")
+                                        logger.debug(f"Skipping unexpected EasyOCR result format: {type(result)}")
                                         continue
-                                elif isinstance(result, str):
-                                    # Just text as string, assume high confidence
-                                    text = result
-                                    confidence = 1.0
-                                    logger.debug(f"String format - text: '{text}'")
-                                else:
-                                    logger.debug(f"Skipping unexpected EasyOCR result format: {type(result)}")
+                                        
+                                except (IndexError, TypeError, ValueError) as unpack_error:
+                                    logger.error(f"EasyOCR result unpacking failed: {type(unpack_error).__name__}: {unpack_error}")
+                                    logger.error(f"Problematic result: {result} (type: {type(result)}, length: {len(result) if hasattr(result, '__len__') else 'N/A'})")
                                     continue
                                 
                                 # Ensure text is string and confidence is numeric
@@ -1282,6 +1351,10 @@ class VideoAnalyzer:
                 except Exception as e:
                     logger.error(f"EasyOCR readtext operation failed: {type(e).__name__}: {e}")
                     logger.debug(f"Frame path: {frame_path}")
+                    # Try to get more detailed error information
+                    if "too many values to unpack" in str(e):
+                        logger.error("EasyOCR format error: Result has more than 2 values. Expected: [text, confidence], Got: more values")
+                        logger.debug("This suggests EasyOCR API has changed. Consider updating the parsing logic.")
                     # Don't re-raise, just continue with empty results
                             
             elif self.ocr_backend == "pytesseract":

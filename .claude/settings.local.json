@@ -2,7 +2,8 @@
   "permissions": {
     "allow": [
       "Read(//mnt/c/Users/Admin/Pictures/Screenshots/**)",
-      "Read(//mnt/d/Projects/nasi-project/**)"
+      "Read(//mnt/d/Projects/nasi-project/**)",
+      "WebSearch"
     ],
     "deny": [],
     "ask": []
