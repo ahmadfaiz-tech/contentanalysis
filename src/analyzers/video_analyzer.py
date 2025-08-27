@@ -56,35 +56,31 @@ except Exception as e:
     PADDLEOCR_AVAILABLE = False
     logger.error(f"PaddleOCR initialization error: {e}")
 
-# Try EasyOCR as fallback (better Python 3.13 support)
+# Try EasyOCR (always check availability regardless of PaddleOCR status)
 EASYOCR_AVAILABLE = False
-if not PADDLEOCR_AVAILABLE:
-    try:
-        import easyocr
-        EASYOCR_AVAILABLE = True
-        OCR_BACKEND = "easyocr"
-        logger.info("EasyOCR loaded successfully as OCR backend")
-    except ImportError as e:
-        EASYOCR_AVAILABLE = False
-        logger.warning(f"EasyOCR not available: {e}")
-    except Exception as e:
-        EASYOCR_AVAILABLE = False
-        logger.error(f"EasyOCR initialization error: {e}")
+try:
+    import easyocr
+    EASYOCR_AVAILABLE = True
+    logger.info("EasyOCR loaded successfully")
+except ImportError as e:
+    EASYOCR_AVAILABLE = False
+    logger.warning(f"EasyOCR not available: {e}")
+except Exception as e:
+    EASYOCR_AVAILABLE = False
+    logger.error(f"EasyOCR initialization error: {e}")
 
-# Try pytesseract as last resort
+# Try pytesseract (always check availability regardless of other OCR status)
 PYTESSERACT_AVAILABLE = False
-if not PADDLEOCR_AVAILABLE and not EASYOCR_AVAILABLE:
-    try:
-        import pytesseract
-        PYTESSERACT_AVAILABLE = True
-        OCR_BACKEND = "pytesseract"
-        logger.info("Pytesseract loaded successfully as OCR backend")
-    except ImportError as e:
-        PYTESSERACT_AVAILABLE = False
-        logger.warning(f"Pytesseract not available: {e}")
-    except Exception as e:
-        PYTESSERACT_AVAILABLE = False
-        logger.error(f"Pytesseract initialization error: {e}")
+try:
+    import pytesseract
+    PYTESSERACT_AVAILABLE = True
+    logger.info("Pytesseract loaded successfully")
+except ImportError as e:
+    PYTESSERACT_AVAILABLE = False
+    logger.warning(f"Pytesseract not available: {e}")
+except Exception as e:
+    PYTESSERACT_AVAILABLE = False
+    logger.error(f"Pytesseract initialization error: {e}")
 
 if OCR_BACKEND:
     logger.success(f"OCR Backend selected: {OCR_BACKEND}")
@@ -171,43 +167,48 @@ class VideoAnalyzer:
             self.ocr_reader = None
             self.ocr_backend = None
             
+            # Try OCR backends in priority order with proper fallback
+            ocr_backends_to_try = []
+            
             if OCR_BACKEND == "paddleocr" and PADDLEOCR_AVAILABLE:
-                try:
-                    logger.info("Initializing PaddleOCR for text extraction...")
-                    # Use minimal configuration to avoid deprecated parameters
-                    self.ocr_reader = PaddleOCR(
-                        use_angle_cls=True,
-                        lang='en'  # English language
-                    )
-                    self.ocr_backend = "paddleocr"
-                    logger.success("PaddleOCR initialized successfully")
-                except Exception as e:
-                    logger.error(f"PaddleOCR initialization failed: {e}")
-                    PADDLEOCR_AVAILABLE = False
-                    
-            elif OCR_BACKEND == "easyocr" and EASYOCR_AVAILABLE:
-                try:
-                    logger.info("Initializing EasyOCR for text extraction...")
-                    import easyocr
-                    # Initialize with English and potentially Malay
-                    self.ocr_reader = easyocr.Reader(['en'], gpu=False, verbose=False)
-                    self.ocr_backend = "easyocr"
-                    logger.success("EasyOCR initialized successfully")
-                except Exception as e:
-                    logger.error(f"EasyOCR initialization failed: {e}")
-                    EASYOCR_AVAILABLE = False
-                    
+                ocr_backends_to_try.append(("paddleocr", "PaddleOCR"))
+            if EASYOCR_AVAILABLE:
+                ocr_backends_to_try.append(("easyocr", "EasyOCR"))
+            if PYTESSERACT_AVAILABLE:
+                ocr_backends_to_try.append(("pytesseract", "Pytesseract"))
+                
+            # If primary backend is not paddleocr, put it first
+            if OCR_BACKEND == "easyocr" and EASYOCR_AVAILABLE:
+                ocr_backends_to_try = [("easyocr", "EasyOCR")] + [b for b in ocr_backends_to_try if b[0] != "easyocr"]
             elif OCR_BACKEND == "pytesseract" and PYTESSERACT_AVAILABLE:
+                ocr_backends_to_try = [("pytesseract", "Pytesseract")] + [b for b in ocr_backends_to_try if b[0] != "pytesseract"]
+                
+            # Try each backend until one works
+            for backend_name, backend_display in ocr_backends_to_try:
                 try:
-                    logger.info("Initializing pytesseract for text extraction...")
-                    import pytesseract
-                    # Just check if tesseract is installed
-                    self.ocr_reader = "pytesseract"  # Use string marker for pytesseract
-                    self.ocr_backend = "pytesseract"
-                    logger.success("Pytesseract initialized successfully")
+                    if backend_name == "paddleocr":
+                        logger.info("Initializing PaddleOCR for text extraction...")
+                        self.ocr_reader = PaddleOCR()
+                        self.ocr_backend = "paddleocr"
+                        logger.success("PaddleOCR initialized successfully")
+                        break
+                    elif backend_name == "easyocr":
+                        logger.info("Initializing EasyOCR for text extraction...")
+                        import easyocr
+                        self.ocr_reader = easyocr.Reader(['en'], gpu=False, verbose=False)
+                        self.ocr_backend = "easyocr"  
+                        logger.success("EasyOCR initialized successfully")
+                        break
+                    elif backend_name == "pytesseract":
+                        logger.info("Initializing pytesseract for text extraction...")
+                        import pytesseract
+                        self.ocr_reader = "pytesseract"  # Use string marker for pytesseract
+                        self.ocr_backend = "pytesseract"
+                        logger.success("Pytesseract initialized successfully")
+                        break
                 except Exception as e:
-                    logger.error(f"Pytesseract initialization failed: {e}")
-                    PYTESSERACT_AVAILABLE = False
+                    logger.warning(f"{backend_display} initialization failed: {e}, trying next backend...")
+                    continue
                     
             if not self.ocr_backend:
                 logger.warning("No OCR backend initialized - text extraction disabled")

@@ -1,0 +1,150 @@
+{
+  "test_timestamp": "2025-08-27 08:51:57",
+  "system_performance": {
+    "total_images_processed": 5,
+    "average_processing_time": 3.2082560539245604,
+    "fastest_processing": 2.8838210105895996,
+    "slowest_processing": 3.7785866260528564
+  },
+  "category_detection": {
+    "categories_detected": [
+      "other",
+      "uncategorized"
+    ],
+    "category_distribution": {
+      "uncategorized": 2,
+      "other": 3
+    }
+  },
+  "batch_analysis": {
+    "total_files": 9,
+    "successful": 9,
+    "failed": 0,
+    "results": [
+      {
+        "file": "tests/samples/images\\cat_sample.jpg",
+        "type": "image",
+        "content_id": 218895224309682176,
+        "labels": {},
+        "category": "uncategorized"
+      },
+      {
+        "file": "tests/samples/images\\dog_sample.jpg",
+        "type": "image",
+        "content_id": 218895236892594176,
+        "labels": {
+          "an orangutan": 0.12477922439575194
+        },
+        "category": "other"
+      },
+      {
+        "file": "tests/samples/images\\food_sample.jpg",
+        "type": "image",
+        "content_id": 218895250444390400,
+        "labels": {},
+        "category": "uncategorized"
+      },
+      {
+        "file": "tests/samples/images\\ikan & kancil.jpg",
+        "type": "image",
+        "content_id": 218895264931516416,
+        "labels": {
+          "flying birds": 0.13885857909917831,
+          "class_696": 0.09778971076011657
+        },
+        "category": "animals"
+      },
+      {
+        "file": "tests/samples/images\\intelligent.jpg",
+        "type": "image",
+        "content_id": 218895283793301504,
+        "labels": {
+          "golden retriever": 0.4642654627561569
+        },
+        "category": "other"
+      },
+      {
+        "file": "tests/samples/images\\irfankhairi.jpg",
+        "type": "image",
+        "content_id": 218895298917961728,
+        "labels": {
+          "class_917": 0.05738818198442459
+        },
+        "category": "other"
+      },
+      {
+        "file": "tests/samples/images\\nature_sample.jpg",
+        "type": "image",
+        "content_id": 218895314734682112,
+        "labels": {
+          "class_549": 0.07085413634777069
+        },
+        "category": "other"
+      },
+      {
+        "file": "tests/samples/images\\people_sample.jpg",
+        "type": "image",
+        "content_id": 218895331188936704,
+        "labels": {
+          "class_549": 0.13285320103168488
+        },
+        "category": "other"
+      },
+      {
+        "file": "tests/samples/images\\pexels-photo-2071882.jpeg",
+        "type": "image",
+        "content_id": 218895344367439872,
+        "labels": {
+          "tabby cat": 0.4219719648361206,
+          "tiger cat": 0.04524961709976196
+        },
+        "category": "animals"
+      }
+    ],
+    "errors": [],
+    "processing_time": 31.47296166419983
+  },
+  "individual_results": [
+    {
+      "file": "tests/samples/images/cat_sample.jpg",
+      "content_id": 218895160908582912,
+      "category": "uncategorized",
+      "labels": {},
+      "processing_time": 3.7785866260528564
+    },
+    {
+      "file": "tests/samples/images/dog_sample.jpg",
+      "content_id": 218895173013344256,
+      "category": "other",
+      "labels": {
+        "an orangutan": 0.12477922439575194
+      },
+      "processing_time": 2.8838210105895996
+    },
+    {
+      "file": "tests/samples/images/food_sample.jpg",
+      "content_id": 218895186321870848,
+      "category": "uncategorized",
+      "labels": {},
+      "processing_time": 3.170940637588501
+    },
+    {
+      "file": "tests/samples/images/nature_sample.jpg",
+      "content_id": 218895199500374016,
+      "category": "other",
+      "labels": {
+        "class_549": 0.07085413634777069
+      },
+      "processing_time": 3.1414332389831543
+    },
+    {
+      "file": "tests/samples/images/people_sample.jpg",
+      "content_id": 218895212364304384,
+      "category": "other",
+      "labels": {
+        "class_549": 0.13285320103168488
+      },
+      "processing_time": 3.0664987564086914
+    }
+  ]
+}
