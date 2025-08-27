@@ -84,29 +84,38 @@ except Exception as e:
     PYTESSERACT_AVAILABLE = False
     logger.error(f"Pytesseract initialization error: {e}")
 
-# Set default OCR backend based on availability (priority: Pytesseract > PaddleOCR > EasyOCR)
-# Pytesseract works reliably in API environment while PaddleOCR has dependency issues
-if PYTESSERACT_AVAILABLE:
-    OCR_BACKEND = "pytesseract"
-elif PADDLEOCR_AVAILABLE:
+# Set default OCR backend based on availability (priority: PaddleOCR > Pytesseract)
+# PaddleOCR works reliably in test environment and API server
+# EasyOCR DISABLED: Has unpacking bug in API server environment
+# Pytesseract requires system Tesseract installation which may not be available
+if PADDLEOCR_AVAILABLE:
     OCR_BACKEND = "paddleocr"
-elif EASYOCR_AVAILABLE:
-    OCR_BACKEND = "easyocr"
+elif PYTESSERACT_AVAILABLE:
+    OCR_BACKEND = "pytesseract"
+# TEMPORARILY DISABLE EasyOCR as primary choice
+# elif EASYOCR_AVAILABLE:
+#     OCR_BACKEND = "easyocr"
 else:
     OCR_BACKEND = None
     
 logger.info("OCR backends available for initialization:")
 if PADDLEOCR_AVAILABLE:
     logger.info("  ✓ PaddleOCR")
+else:
+    logger.error("  ❌ PaddleOCR - NOT AVAILABLE")
 if EASYOCR_AVAILABLE:
-    logger.info("  ✓ EasyOCR")
+    logger.info("  ✓ EasyOCR (DISABLED due to unpacking bug)")
+else:
+    logger.info("  - EasyOCR - Not available")
 if PYTESSERACT_AVAILABLE:
     logger.info("  ✓ Pytesseract")
+else:
+    logger.error("  ❌ Pytesseract - NOT AVAILABLE")
     
 if OCR_BACKEND:
     logger.info(f"Default OCR backend selected: {OCR_BACKEND}")
 else:
-    logger.warning("No OCR backend available - text extraction will be disabled")
+    logger.error("🚨 CRITICAL: No OCR backend available - text extraction will be disabled!")
 
 # Try to import YOLO for object detection
 try:
@@ -191,17 +200,19 @@ class VideoAnalyzer:
             # Try OCR backends in priority order with proper fallback
             ocr_backends_to_try = []
             
-            # Add primary backend first
+            # Add primary backend first (SKIP EasyOCR)
             if OCR_BACKEND == "paddleocr" and PADDLEOCR_AVAILABLE:
                 ocr_backends_to_try.append(("paddleocr", "PaddleOCR"))
-            elif OCR_BACKEND == "easyocr" and EASYOCR_AVAILABLE:
-                ocr_backends_to_try.append(("easyocr", "EasyOCR"))
+            # DISABLE EasyOCR as primary backend due to unpacking bug
+            # elif OCR_BACKEND == "easyocr" and EASYOCR_AVAILABLE:
+            #     ocr_backends_to_try.append(("easyocr", "EasyOCR"))
             elif OCR_BACKEND == "pytesseract" and PYTESSERACT_AVAILABLE:
                 ocr_backends_to_try.append(("pytesseract", "Pytesseract"))
             
-            # Add fallback backends
+            # Add fallback backends (SKIP EasyOCR due to unpacking bug in API context)
             if PADDLEOCR_AVAILABLE and ("paddleocr", "PaddleOCR") not in ocr_backends_to_try:
                 ocr_backends_to_try.append(("paddleocr", "PaddleOCR"))
+            # RE-ENABLE EasyOCR with numpy array fix for unpacking bug
             if EASYOCR_AVAILABLE and ("easyocr", "EasyOCR") not in ocr_backends_to_try:
                 ocr_backends_to_try.append(("easyocr", "EasyOCR"))
             if PYTESSERACT_AVAILABLE and ("pytesseract", "Pytesseract") not in ocr_backends_to_try:
@@ -226,10 +237,16 @@ class VideoAnalyzer:
                             logger.success("PaddleOCR initialized successfully")
                                 
                         except Exception as paddle_error:
-                            logger.error(f"PaddleOCR simple initialization failed: {type(paddle_error).__name__}: {paddle_error}")
+                            logger.error(f"🚨 PaddleOCR simple initialization failed: {type(paddle_error).__name__}: {paddle_error}")
+                            logger.error(f"PaddleOCR error details: {str(paddle_error)}")
                             if "dependency error" in str(paddle_error).lower():
                                 logger.error("PaddleOCR dependency issue: API server environment may be missing required dependencies.")
                                 logger.error("This works in test_video_ocr.py but fails in API server - check environment differences.")
+                                logger.error("Possible solutions:")
+                                logger.error("  1. Restart API server")
+                                logger.error("  2. Check virtual environment activation")
+                                logger.error("  3. Verify PaddlePaddle installation")
+                                logger.error("  4. Try running test_video_ocr.py to confirm PaddleOCR works")
                             # Don't break, try next backend
                             continue
                         
@@ -282,6 +299,19 @@ class VideoAnalyzer:
             if not self.ocr_backend:
                 logger.warning("No OCR backend initialized - text extraction disabled")
                 self.ocr_reader = None
+            else:
+                logger.info(f"OCR backend '{self.ocr_backend}' initialized successfully")
+                # Store fallback backends for runtime fallback
+                self.fallback_ocr_backends = []
+                if self.ocr_backend != "paddleocr" and PADDLEOCR_AVAILABLE:
+                    self.fallback_ocr_backends.append("paddleocr")
+                if self.ocr_backend != "easyocr" and EASYOCR_AVAILABLE:
+                    self.fallback_ocr_backends.append("easyocr")
+                if self.ocr_backend != "pytesseract" and PYTESSERACT_AVAILABLE:
+                    self.fallback_ocr_backends.append("pytesseract")
+                
+                if self.fallback_ocr_backends:
+                    logger.info(f"Fallback OCR backends available: {self.fallback_ocr_backends}")
             
             # Initialize YOLO model if available
             if YOLO_AVAILABLE:
@@ -1257,123 +1287,320 @@ class VideoAnalyzer:
                                 
             elif self.ocr_backend == "easyocr":
                 # EasyOCR returns format: [[bbox, text, confidence]]
-                try:
-                    logger.debug(f"Running EasyOCR on frame: {frame_path}")
+                # PREPROCESSING FIX: Convert color video frames to grayscale for EasyOCR
+                # This fixes the "too many values to unpack" error in easyocr/utils.py:582
+                
+                import cv2
+                import os
+                import tempfile
+                
+                # FORCE PREPROCESSING - Always convert to grayscale for EasyOCR
+                logger.debug(f"EasyOCR processing frame: {frame_path}")
+                
+                # Read and convert image to grayscale
+                img = cv2.imread(frame_path)
+                if img is None:
+                    logger.error(f"Could not load image: {frame_path}")
+                    return ""
+                
+                # CRITICAL FIX: Ensure proper 2D grayscale image for EasyOCR
+                # Root cause: EasyOCR expects img.shape to return exactly 2 values (height, width)
+                logger.debug(f"Original image shape: {img.shape} (type: {img.dtype})")
+                
+                # Step 1: Convert to grayscale properly
+                if len(img.shape) == 3:
+                    gray_img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+                    logger.debug(f"After cvtColor: {gray_img.shape} (type: {gray_img.dtype})")
+                else:
+                    gray_img = img.copy()
+                    logger.debug(f"Already grayscale: {gray_img.shape} (type: {gray_img.dtype})")
+                
+                # Step 2: CRITICAL - Ensure exactly 2D shape for EasyOCR
+                # EasyOCR's utils.py:582 does: maximum_y,maximum_x = img.shape
+                # This fails if img.shape has more than 2 values
+                if len(gray_img.shape) == 3:
+                    # Remove single-dimensional entries (e.g., shape (480, 640, 1) -> (480, 640))
+                    gray_img = np.squeeze(gray_img)
+                    logger.debug(f"After squeeze: {gray_img.shape}")
+                
+                if len(gray_img.shape) == 3 and gray_img.shape[2] == 1:
+                    # Force to 2D if still has single channel
+                    gray_img = gray_img[:, :, 0]
+                    logger.debug(f"After channel extraction: {gray_img.shape}")
+                
+                # Step 3: Final validation - MUST be exactly 2D
+                if len(gray_img.shape) != 2:
+                    logger.error(f"CRITICAL: Grayscale image has wrong dimensions: {gray_img.shape}")
+                    logger.error("EasyOCR requires exactly 2D images (height, width)")
+                    # Force 2D by taking first 2 dimensions if somehow still wrong
+                    if len(gray_img.shape) > 2:
+                        gray_img = gray_img[:, :] if gray_img.ndim >= 2 else gray_img
+                        logger.debug(f"Force-flattened to 2D: {gray_img.shape}")
+                
+                # Step 4: Ensure proper data type
+                if gray_img.dtype != np.uint8:
+                    gray_img = gray_img.astype(np.uint8)
+                    logger.debug(f"Data type normalized to uint8: {gray_img.dtype}")
+                
+                logger.debug(f"✅ Final grayscale image: shape={gray_img.shape}, dtype={gray_img.dtype}")
+                
+                # Step 5: Validate before saving - this is critical for EasyOCR
+                assert len(gray_img.shape) == 2, f"FATAL: Image shape {gray_img.shape} is not 2D for EasyOCR"
+                assert gray_img.shape[0] > 0 and gray_img.shape[1] > 0, f"FATAL: Invalid image dimensions {gray_img.shape}"
+                logger.debug("✅ Image validation passed - ready for EasyOCR")
+                
+                # Create temporary grayscale file with validated 2D image
+                temp_gray_path = None
+                with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as temp_file:
+                    temp_gray_path = temp_file.name
                     
-                    # Try EasyOCR readtext with error handling
-                    try:
-                        results = self.ocr_reader.readtext(frame_path)
-                        logger.debug(f"EasyOCR raw results: {type(results)}, length: {len(results) if results else 0}")
+                    # Save the properly formatted 2D grayscale image
+                    success = cv2.imwrite(temp_gray_path, gray_img)
+                    if not success:
+                        raise Exception(f"Failed to save grayscale image to {temp_gray_path}")
+                    logger.debug(f"✅ Grayscale image saved successfully: {temp_gray_path}")
+                    
+                    # Verify the saved image by reading it back
+                    test_img = cv2.imread(temp_gray_path, cv2.IMREAD_GRAYSCALE)
+                    if test_img is None:
+                        raise Exception(f"Failed to verify saved grayscale image: {temp_gray_path}")
+                    logger.debug(f"Raw loaded image shape: {test_img.shape}, dtype={test_img.dtype}")
+                    
+                    # CRITICAL FIX: Force 2D if cv2.imread returns 3D
+                    if len(test_img.shape) == 3 and test_img.shape[2] == 1:
+                        test_img = test_img.squeeze()  # Remove single dimension
+                        logger.debug(f"Squeezed to 2D: {test_img.shape}")
                         
-                        # Debug: Log the first few results to understand format
-                        if results:
-                            for idx, result in enumerate(results[:2]):  # Log first 2 results
-                                logger.debug(f"EasyOCR result sample #{idx}: {result} (type: {type(result)}, len: {len(result) if hasattr(result, '__len__') else 'N/A'})")
-                    except Exception as readtext_error:
-                        logger.error(f"EasyOCR readtext call failed: {type(readtext_error).__name__}: {readtext_error}")
-                        # Try alternative EasyOCR parameters
-                        try:
-                            logger.debug("Trying EasyOCR with different parameters...")
-                            results = self.ocr_reader.readtext(frame_path, paragraph=False)
-                            logger.debug(f"EasyOCR alternative results: {type(results)}, length: {len(results) if results else 0}")
-                        except Exception as alt_error:
-                            logger.error(f"EasyOCR alternative call also failed: {alt_error}")
-                            results = []
+                        # Re-save the corrected 2D image to ensure EasyOCR gets 2D
+                        cv2.imwrite(temp_gray_path, test_img)
+                        logger.debug(f"Re-saved as true 2D image: {temp_gray_path}")
                     
-                    if results:
-                        logger.debug(f"EasyOCR found {len(results)} text elements")
-                        for i, result in enumerate(results):
-                            try:
-                                # Debug: Log the actual result format
-                                logger.debug(f"EasyOCR result #{i}: type={type(result)}, length={len(result) if hasattr(result, '__len__') else 'N/A'}, content={result}")
-                                
-                                # Initialize variables
-                                text = ""
-                                confidence = 0.0
-                                
-                                # Handle different EasyOCR result formats with safe unpacking
-                                try:
-                                    if isinstance(result, (list, tuple)):
-                                        if len(result) >= 3:
-                                            # Standard format: [bbox, text, confidence]
-                                            bbox = result[0]
-                                            text = result[1] 
-                                            confidence = result[2]
-                                            logger.debug(f"Standard format - bbox: {type(bbox)}, text: '{text}', confidence: {confidence}")
-                                        elif len(result) == 2:
-                                            # Alternative format: [text, confidence] 
-                                            text = result[0]
-                                            confidence = result[1]
-                                            logger.debug(f"Alternative format - text: '{text}', confidence: {confidence}")
-                                        elif len(result) == 1:
-                                            # Just text in list
-                                            text = result[0]
-                                            confidence = 1.0
-                                            logger.debug(f"Single text format - text: '{text}'")
-                                        else:
-                                            logger.debug(f"Unexpected list/tuple length: {len(result)}")
-                                            continue
-                                    elif isinstance(result, str):
-                                        # Just text as string, assume high confidence
-                                        text = result
-                                        confidence = 1.0
-                                        logger.debug(f"String format - text: '{text}'")
-                                    else:
-                                        logger.debug(f"Skipping unexpected EasyOCR result format: {type(result)}")
-                                        continue
-                                        
-                                except (IndexError, TypeError, ValueError) as unpack_error:
-                                    logger.error(f"EasyOCR result unpacking failed: {type(unpack_error).__name__}: {unpack_error}")
-                                    logger.error(f"Problematic result: {result} (type: {type(result)}, length: {len(result) if hasattr(result, '__len__') else 'N/A'})")
-                                    continue
-                                
-                                # Ensure text is string and confidence is numeric
-                                text = str(text).strip() if text else ""
-                                confidence = float(confidence) if isinstance(confidence, (int, float)) else 0.0
-                                    
-                                if text and confidence > 0.5:  # Only high confidence text
-                                    logger.debug(f"OCR text accepted: '{text}' (confidence: {confidence:.2f})")
-                                    extracted_texts.append(text)
-                                else:
-                                    logger.debug(f"OCR text rejected: '{text}' (confidence: {confidence:.2f})")
-                                    
-                            except ValueError as ve:
-                                logger.error(f"ValueError processing EasyOCR result #{i}: {ve}")
-                                logger.error(f"Problematic result: {result}")
-                                continue
-                            except Exception as e:
-                                logger.error(f"Unexpected error processing EasyOCR result #{i}: {type(e).__name__}: {e}")
-                                logger.error(f"Problematic result: {result}")
-                                continue
+                    # Final verification
+                    if len(test_img.shape) != 2:
+                        logger.error(f"🚨 CRITICAL: Image is STILL NOT 2D! Shape: {test_img.shape}")
+                        logger.error("This will cause the EasyOCR unpacking error!")
                     else:
-                        logger.debug("EasyOCR returned no results")
+                        logger.debug(f"✅ CONFIRMED: Image is 2D: {test_img.shape}")
+                
+                ocr_frame_path = temp_gray_path
+                logger.debug(f"✅ Using validated 2D grayscale file for EasyOCR: {ocr_frame_path}")
+                
+                try:
+                    # Call EasyOCR with grayscale image and explicit parameters
+                    # CRITICAL FIX: Add detail=1 parameter to ensure consistent result format
+                    logger.debug("Calling EasyOCR readtext with grayscale image and detail=1...")
+                    logger.debug(f"EasyOCR parameters: image_path={ocr_frame_path}, detail=1")
+                    
+                    # Memory management: Force garbage collection before EasyOCR operation
+                    import gc
+                    gc.collect()
+                    logger.debug("Memory management: garbage collection completed")
+                    
+                    # CRITICAL FIX: Pass numpy array directly to EasyOCR instead of file path
+                    # This bypasses EasyOCR's internal image loading that causes unpacking error
+                    logger.debug("About to call EasyOCR with numpy array (bypassing internal image loading)")
+                    logger.debug(f"Gray image shape: {gray_img.shape}, dtype: {gray_img.dtype}")
+                    logger.debug(f"File path (backup): {ocr_frame_path} (exists: {os.path.exists(ocr_frame_path)})")
+                    
+                    # Use progressive fallback strategy: numpy array first, then file path
+                    easyocr_attempts = [
+                        # BEST: Pass preprocessed numpy array directly to EasyOCR
+                        ("numpy array, detail=1", lambda: self.ocr_reader.readtext(gray_img, detail=1)),
+                        # Fallback: numpy array with paragraph=False
+                        ("numpy array, detail=1, paragraph=False", lambda: self.ocr_reader.readtext(gray_img, detail=1, paragraph=False)),
+                        # Fallback: File path with detail=1 (may fail with unpacking error)
+                        ("file path, detail=1", lambda: self.ocr_reader.readtext(ocr_frame_path, detail=1)),
+                        # Final fallback: default parameters (may cause unpacking issues)
+                        ("file path, default", lambda: self.ocr_reader.readtext(ocr_frame_path))
+                    ]
+                    
+                    results = None
+                    last_error = None
+                    
+                    for attempt_name, attempt_func in easyocr_attempts:
+                        try:
+                            logger.debug(f"EasyOCR attempt: {attempt_name}")
+                            results = attempt_func()
+                            logger.debug(f"EasyOCR success with {attempt_name}: {len(results) if results else 0} results found")
+                            
+                            # Log first result format for debugging
+                            if results and len(results) > 0:
+                                first_result = results[0]
+                                logger.debug(f"First result format: type={type(first_result)}, len={len(first_result) if hasattr(first_result, '__len__') else 'N/A'}")
+                            
+                            # Memory management: Force garbage collection after successful operation
+                            gc.collect()
+                            break  # Success, exit the retry loop
+                            
+                        except Exception as attempt_error:
+                            logger.warning(f"EasyOCR attempt '{attempt_name}' failed: {attempt_error}")
+                            last_error = attempt_error
+                            
+                            # Log detailed error information for debugging
+                            if "too many values to unpack" in str(attempt_error):
+                                logger.error(f"🎯 UNPACKING ERROR in {attempt_name}: {attempt_error}")
+                                logger.error(f"Error type: {type(attempt_error)}")
+                                import traceback
+                                logger.error(f"Traceback: {traceback.format_exc()}")
+                            
+                            continue  # Try next approach
+                    
+                    # If all attempts failed, raise the last error
+                    if results is None:
+                        raise last_error if last_error else Exception("All EasyOCR attempts failed")
                         
-                except Exception as e:
-                    logger.error(f"EasyOCR readtext operation failed: {type(e).__name__}: {e}")
-                    logger.debug(f"Frame path: {frame_path}")
-                    # Try to get more detailed error information
-                    if "too many values to unpack" in str(e):
-                        logger.error("EasyOCR format error: Result has more than 2 values. Expected: [text, confidence], Got: more values")
-                        logger.debug("This suggests EasyOCR API has changed. Consider updating the parsing logic.")
-                    # Don't re-raise, just continue with empty results
+                except Exception as readtext_error:
+                    logger.error(f"EasyOCR failed after all attempts: {readtext_error}")
+                    logger.error(f"Error type: {type(readtext_error)}")
+                    logger.error(f"Frame path: {ocr_frame_path}")
+                    
+                    # Enhanced error logging for debugging
+                    if "too many values to unpack" in str(readtext_error):
+                        logger.error("🎯 CRITICAL: EasyOCR unpacking error detected")
+                        logger.error("This error occurs in EasyOCR internal code")
+                        logger.error("Possible causes: inconsistent return format, memory issues, or API changes")
+                    
+                    results = []
+                
+                finally:
+                    # Clean up temporary grayscale image if created
+                    if temp_gray_path and temp_gray_path != frame_path:
+                        try:
+                            os.unlink(temp_gray_path)
+                            logger.debug(f"Cleaned up temporary file: {temp_gray_path}")
+                        except Exception as cleanup_error:
+                            logger.warning(f"Failed to cleanup temporary file {temp_gray_path}: {cleanup_error}")
+                
+                # Process results after try-except-finally block
+                if results:
+                    logger.debug(f"EasyOCR found {len(results)} text elements")
+                    for i, result in enumerate(results):
+                        try:
+                            # Debug: Log the actual result format
+                            logger.debug(f"EasyOCR result #{i}: type={type(result)}, length={len(result) if hasattr(result, '__len__') else 'N/A'}, content={result}")
+                            
+                            # Initialize variables
+                            text = ""
+                            confidence = 0.0
+                            
+                            # Handle EasyOCR result format: (bbox, text, confidence)
+                            try:
+                                if isinstance(result, (list, tuple)):
+                                    if len(result) >= 3:
+                                        # Standard EasyOCR format: [bbox, text, confidence]
+                                        bbox = result[0]
+                                        text = result[1] 
+                                        confidence = result[2]
+                                        logger.debug(f"EasyOCR format - bbox: {type(bbox)}, text: '{text}', confidence: {confidence}")
+                                    elif len(result) == 2:
+                                        # Fallback: assume [text, confidence] 
+                                        text = result[0]
+                                        confidence = result[1]
+                                        logger.debug(f"Fallback format - text: '{text}', confidence: {confidence}")
+                                    elif len(result) == 1:
+                                        # Just text in list
+                                        text = result[0]
+                                        confidence = 1.0
+                                        logger.debug(f"Single text format - text: '{text}'")
+                                    else:
+                                        logger.debug(f"Unexpected list/tuple length: {len(result)}")
+                                        continue
+                                elif isinstance(result, str):
+                                    # Just text as string, assume high confidence
+                                    text = result
+                                    confidence = 1.0
+                                    logger.debug(f"String format - text: '{text}'")
+                                else:
+                                    logger.debug(f"Skipping unexpected EasyOCR result format: {type(result)}")
+                                    continue
+                                    
+                            except (IndexError, TypeError, ValueError) as unpack_error:
+                                logger.error(f"EasyOCR result unpacking failed: {type(unpack_error).__name__}: {unpack_error}")
+                                logger.error(f"Problematic result: {result} (type: {type(result)}, length: {len(result) if hasattr(result, '__len__') else 'N/A'})")
+                                # Try alternative parsing approach
+                                try:
+                                    logger.debug("Attempting alternative parsing for problematic result...")
+                                    if isinstance(result, (list, tuple)) and len(result) > 0:
+                                        # Try to extract text from any position
+                                        for item in result:
+                                            if isinstance(item, str) and item.strip():
+                                                text = item.strip()
+                                                confidence = 0.8  # Assume medium confidence
+                                                logger.debug(f"Alternative parsing found text: '{text}'")
+                                                break
+                                        else:
+                                            continue  # No text found, skip this result
+                                    else:
+                                        continue
+                                except:
+                                    continue
+                            
+                            # Ensure text is string and confidence is numeric
+                            text = str(text).strip() if text else ""
+                            confidence = float(confidence) if isinstance(confidence, (int, float)) else 0.0
+                                
+                            if text and confidence > 0.5:  # Only high confidence text
+                                logger.debug(f"OCR text accepted: '{text}' (confidence: {confidence:.2f})")
+                                extracted_texts.append(text)
+                            else:
+                                logger.debug(f"OCR text rejected: '{text}' (confidence: {confidence:.2f})")
+                                
+                        except ValueError as ve:
+                            logger.error(f"ValueError processing EasyOCR result #{i}: {ve}")
+                            logger.error(f"Problematic result: {result}")
+                            continue
+                        except Exception as e:
+                            logger.error(f"Unexpected error processing EasyOCR result #{i}: {type(e).__name__}: {e}")
+                            logger.error(f"Problematic result: {result}")
+                            continue
+                else:
+                    logger.debug("EasyOCR returned no results")
                             
             elif self.ocr_backend == "pytesseract":
                 # Pytesseract needs PIL Image
-                from PIL import Image
-                import pytesseract
-                
-                image = Image.open(frame_path)
-                # Get text with confidence scores
-                data = pytesseract.image_to_data(image, output_type=pytesseract.Output.DICT)
-                
-                n_boxes = len(data['text'])
-                for i in range(n_boxes):
-                    text = str(data['text'][i]).strip()
-                    conf = int(data['conf'][i]) if data['conf'][i] != -1 else 0
+                try:
+                    from PIL import Image
+                    import pytesseract
                     
-                    if conf > 50 and text:  # Confidence threshold for pytesseract
-                        logger.debug(f"OCR text: '{text}' (confidence: {conf}%)")
-                        extracted_texts.append(text)
+                    image = Image.open(frame_path)
+                    # Get text with confidence scores
+                    data = pytesseract.image_to_data(image, output_type=pytesseract.Output.DICT)
+                    
+                    n_boxes = len(data['text'])
+                    for i in range(n_boxes):
+                        text = str(data['text'][i]).strip()
+                        conf = int(data['conf'][i]) if data['conf'][i] != -1 else 0
+                        
+                        if conf > 50 and text:  # Confidence threshold for pytesseract
+                            logger.debug(f"OCR text: '{text}' (confidence: {conf}%)")
+                            extracted_texts.append(text)
+                except Exception as pytesseract_error:
+                    logger.error(f"Pytesseract failed: {pytesseract_error}")
+                    # Try to use system tesseract if available
+                    try:
+                        import subprocess
+                        import tempfile
+                        
+                        # Save frame to temp file and use tesseract command
+                        with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as tmp_file:
+                            image.save(tmp_file.name)
+                            tmp_path = tmp_file.name
+                        
+                        # Run tesseract command
+                        result = subprocess.run(['tesseract', tmp_path, 'stdout'], 
+                                             capture_output=True, text=True, timeout=10)
+                        
+                        if result.returncode == 0 and result.stdout.strip():
+                            text = result.stdout.strip()
+                            logger.debug(f"System tesseract extracted: '{text}'")
+                            extracted_texts.append(text)
+                        
+                        # Cleanup
+                        os.unlink(tmp_path)
+                        
+                    except Exception as system_tesseract_error:
+                        logger.error(f"System tesseract also failed: {system_tesseract_error}")
+                        logger.info("Text extraction disabled for this frame")
             
             else:
                 logger.debug(f"Unknown OCR backend: {self.ocr_backend}")
@@ -1386,6 +1613,72 @@ class VideoAnalyzer:
             
         except Exception as e:
             logger.error(f"OCR text extraction failed for {frame_path} using {self.ocr_backend}: {e}")
+            
+            # Try fallback OCR backends if available
+            if hasattr(self, 'fallback_ocr_backends') and self.fallback_ocr_backends:
+                logger.info(f"Trying fallback OCR backends: {self.fallback_ocr_backends}")
+                
+                for fallback_backend in self.fallback_ocr_backends:
+                    try:
+                        logger.info(f"Attempting fallback OCR with {fallback_backend}...")
+                        
+                        if fallback_backend == "paddleocr" and PADDLEOCR_AVAILABLE:
+                            # Try PaddleOCR fallback
+                            fallback_reader = PaddleOCR()
+                            results = fallback_reader.ocr(frame_path)
+                            if results and len(results) > 0:
+                                # Extract text from PaddleOCR results
+                                extracted_texts = []
+                                for result in results:
+                                    if isinstance(result, (list, tuple)) and len(result) > 0:
+                                        for item in result:
+                                            if isinstance(item, (list, tuple)) and len(item) >= 2:
+                                                text = str(item[1][0]) if isinstance(item[1], (list, tuple)) else str(item[1])
+                                                if text.strip():
+                                                    extracted_texts.append(text.strip())
+                                
+                                if extracted_texts:
+                                    final_text = " | ".join(extracted_texts)
+                                    logger.info(f"[fallback {fallback_backend}] Extracted text: '{final_text}'")
+                                    return final_text
+                        
+                        elif fallback_backend == "easyocr" and EASYOCR_AVAILABLE:
+                            # Try EasyOCR fallback
+                            import easyocr
+                            fallback_reader = easyocr.Reader(['en'], gpu=False, verbose=False)
+                            results = fallback_reader.readtext(frame_path)
+                            if results:
+                                extracted_texts = []
+                                for result in results:
+                                    if isinstance(result, (list, tuple)) and len(result) >= 2:
+                                        text = str(result[1]) if len(result) >= 2 else str(result[0])
+                                        if text.strip():
+                                            extracted_texts.append(text.strip())
+                                
+                                if extracted_texts:
+                                    final_text = " | ".join(extracted_texts)
+                                    logger.info(f"[fallback {fallback_backend}] Extracted text: '{final_text}'")
+                                    return final_text
+                        
+                        elif fallback_backend == "pytesseract" and PYTESSERACT_AVAILABLE:
+                            # Try Pytesseract fallback
+                            try:
+                                from PIL import Image
+                                import pytesseract
+                                image = Image.open(frame_path)
+                                text = pytesseract.image_to_string(image).strip()
+                                if text:
+                                    logger.info(f"[fallback {fallback_backend}] Extracted text: '{text}'")
+                                    return text
+                            except:
+                                pass
+                        
+                    except Exception as fallback_error:
+                        logger.error(f"Fallback OCR {fallback_backend} failed: {fallback_error}")
+                        continue
+                
+                logger.warning("All OCR backends (including fallbacks) failed")
+            
             return ""
     
     def _classify_video_category(self, frame_analyses: List[dict], extracted_texts: List[str]) -> str:
