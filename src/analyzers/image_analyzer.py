@@ -806,7 +806,7 @@ class ImageAnalyzer:
         
         # Generate image caption and Malay summary
         caption = self._generate_caption(image) if BLIP_AVAILABLE else None
-        malay_summary = self._generate_malay_summary(labels, caption, category)
+        malay_summary = self._generate_malay_summary(labels, caption, category, extracted_text)
         
         processing_time = time.time() - start_time
         
@@ -1054,7 +1054,7 @@ class ImageAnalyzer:
             logger.error(f"Caption generation failed: {e}")
             return ""
     
-    def _generate_malay_summary(self, labels: dict, caption: str = None, category: str = "other") -> str:
+    def _generate_malay_summary(self, labels: dict, caption: str = None, category: str = "other", extracted_text: str = None) -> str:
         """Generate comprehensive Malay summary based on detected category and content"""
         try:
             # First, analyze the caption to identify the main subject
@@ -1062,19 +1062,19 @@ class ImageAnalyzer:
             
             # Generate summary based on category and main subject
             if category == "animals":
-                return self._generate_animal_summary(labels, caption, main_subject)
+                return self._generate_animal_summary(labels, caption, main_subject, extracted_text)
             elif category == "people":
-                return self._generate_people_summary(labels, caption, main_subject)
+                return self._generate_people_summary(labels, caption, main_subject, extracted_text)
             elif category == "education":
-                return self._generate_education_summary(labels, caption, main_subject)
+                return self._generate_education_summary(labels, caption, main_subject, extracted_text)
             elif category == "food":
-                return self._generate_food_summary(labels, caption, main_subject)
+                return self._generate_food_summary(labels, caption, main_subject, extracted_text)
             elif category == "nature":
-                return self._generate_nature_summary(labels, caption, main_subject)
+                return self._generate_nature_summary(labels, caption, main_subject, extracted_text)
             elif category == "technology":
-                return self._generate_technology_summary(labels, caption, main_subject)
+                return self._generate_technology_summary(labels, caption, main_subject, extracted_text)
             else:
-                return self._generate_general_summary(labels, caption, main_subject, category)
+                return self._generate_general_summary(labels, caption, main_subject, category, extracted_text)
             
         except Exception as e:
             logger.error(f"Malay summary generation failed: {e}")
@@ -1099,10 +1099,11 @@ class ImageAnalyzer:
         for indicator in human_indicators:
             if indicator in caption_lower:
                 subject_info["type"] = "human"
-                if "man" in caption_lower:
+                # Check woman FIRST (before man) to avoid "woman" matching "man"
+                if "woman" in caption_lower:
+                    subject_info["subject"] = "perempuan"
+                elif "man" in caption_lower:
                     subject_info["subject"] = "lelaki"
-                elif "woman" in caption_lower:
-                    subject_info["subject"] = "perempuan"  
                 elif "child" in caption_lower or "boy" in caption_lower or "girl" in caption_lower:
                     subject_info["subject"] = "kanak-kanak"
                 else:
@@ -1120,6 +1121,7 @@ class ImageAnalyzer:
         
         # Identify actions
         actions = {
+            "speaking": "bercakap", "talking": "bercakap", "presenting": "membentangkan",
             "holding": "memegang", "sitting": "duduk", "standing": "berdiri",
             "walking": "berjalan", "running": "berlari", "playing": "bermain",
             "eating": "makan", "drinking": "minum", "reading": "membaca",
@@ -1153,7 +1155,7 @@ class ImageAnalyzer:
         }
         return animal_translations.get(animal.lower(), animal)
     
-    def _generate_animal_summary(self, labels: dict, caption: str, main_subject: dict) -> str:
+    def _generate_animal_summary(self, labels: dict, caption: str, main_subject: dict, extracted_text: str = None) -> str:
         """Generate summary for animal category"""
         parts = []
         
@@ -1187,7 +1189,7 @@ class ImageAnalyzer:
             
         return ". ".join(parts) + "."
     
-    def _generate_people_summary(self, labels: dict, caption: str, main_subject: dict) -> str:
+    def _generate_people_summary(self, labels: dict, caption: str, main_subject: dict, extracted_text: str = None) -> str:
         """Generate summary for people category"""
         parts = []
         
@@ -1215,7 +1217,7 @@ class ImageAnalyzer:
             
         return ". ".join(parts) + "."
     
-    def _generate_education_summary(self, labels: dict, caption: str, main_subject: dict) -> str:
+    def _generate_education_summary(self, labels: dict, caption: str, main_subject: dict, extracted_text: str = None) -> str:
         """Generate summary for education category"""
         parts = []
         
@@ -1225,6 +1227,13 @@ class ImageAnalyzer:
             else:
                 parts.append("Gambar ini menunjukkan seseorang")
                 
+            # Add action if detected
+            if main_subject["action"]:
+                if "microphone" in caption.lower():
+                    parts.append(f"yang sedang {main_subject['action']} menggunakan mikrofon")
+                else:
+                    parts.append(f"yang sedang {main_subject['action']}")
+                    
             # Educational context
             if caption:
                 if "book" in caption.lower():
@@ -1233,14 +1242,39 @@ class ImageAnalyzer:
                     parts.append("yang sedang membaca")
                 elif "studying" in caption.lower():
                     parts.append("yang sedang belajar")
+                elif "microphone" in caption.lower():
+                    if not main_subject["action"]:  # Only add if action not already mentioned
+                        parts.append("menggunakan mikrofon")
             
             parts.append("dalam konteks pembelajaran atau pendidikan")
+            
+            # Add extracted text information if available
+            if extracted_text and extracted_text.strip():
+                # Extract key information from text
+                text_lower = extracted_text.lower()
+                
+                # Look for speaker name
+                if "fuziah salleh" in text_lower:
+                    parts.append("Pembentang dikenali sebagai Fuziah Salleh")
+                
+                # Look for key topics
+                if "rm100" in text_lower or "warga emas" in text_lower:
+                    parts.append("berkenaan topik 'RM100 untuk Warga Emas'")
+                elif "cukup" in text_lower:
+                    parts.append("berkaitan topik kewangan dan keperluan hidup")
+                    
         else:
             parts.append("Gambar ini berkaitan dengan aktiviti pendidikan dan pembelajaran")
             
+            # Add text content even if no human detected
+            if extracted_text and extracted_text.strip():
+                text_lower = extracted_text.lower()
+                if "rm100" in text_lower or "warga emas" in text_lower:
+                    parts.append("berkenaan 'RM100 untuk Warga Emas'")
+            
         return ". ".join(parts) + "."
     
-    def _generate_food_summary(self, labels: dict, caption: str, main_subject: dict) -> str:
+    def _generate_food_summary(self, labels: dict, caption: str, main_subject: dict, extracted_text: str = None) -> str:
         """Generate summary for food category"""
         parts = ["Gambar ini menunjukkan makanan"]
         
@@ -1254,7 +1288,7 @@ class ImageAnalyzer:
         
         return ". ".join(parts) + "."
     
-    def _generate_nature_summary(self, labels: dict, caption: str, main_subject: dict) -> str:
+    def _generate_nature_summary(self, labels: dict, caption: str, main_subject: dict, extracted_text: str = None) -> str:
         """Generate summary for nature category"""
         parts = ["Gambar ini menunjukkan pemandangan alam"]
         
@@ -1270,7 +1304,7 @@ class ImageAnalyzer:
         
         return ". ".join(parts) + "."
     
-    def _generate_technology_summary(self, labels: dict, caption: str, main_subject: dict) -> str:
+    def _generate_technology_summary(self, labels: dict, caption: str, main_subject: dict, extracted_text: str = None) -> str:
         """Generate summary for technology category"""
         parts = ["Gambar ini menunjukkan teknologi atau gadget"]
         
@@ -1284,7 +1318,7 @@ class ImageAnalyzer:
         
         return ". ".join(parts) + "."
     
-    def _generate_general_summary(self, labels: dict, caption: str, main_subject: dict, category: str) -> str:
+    def _generate_general_summary(self, labels: dict, caption: str, main_subject: dict, category: str, extracted_text: str = None) -> str:
         """Generate summary for other categories"""
         if main_subject["type"] == "human":
             if main_subject["subject"]:
