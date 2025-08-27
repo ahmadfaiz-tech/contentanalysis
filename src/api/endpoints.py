@@ -63,6 +63,7 @@ class AnalysisResponse(BaseModel):
     summary: Optional[Dict[str, Any]] = None  # Added video summary
     caption: Optional[str] = None  # Added image caption
     malay_summary: Optional[str] = None  # Added Malay summary
+    extracted_texts: Optional[List[str]] = None  # Added extracted texts from OCR
     message: Optional[str] = None
     error: Optional[str] = None
 
@@ -314,6 +315,7 @@ async def analyze_video(
             metadata=results.get("metadata", {}),
             summary=results.get("summary", {}),  # Include video summary
             malay_summary=results.get("malay_summary"),  # Include Malay video summary
+            extracted_texts=results.get("extracted_texts", []),  # Include extracted texts from OCR
             message="Video analysis completed successfully"
         )
         

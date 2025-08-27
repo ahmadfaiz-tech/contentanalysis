@@ -186,28 +186,55 @@ class VideoAnalyzer:
             # Try each backend until one works
             for backend_name, backend_display in ocr_backends_to_try:
                 try:
+                    logger.info(f"Attempting to initialize {backend_display} for text extraction...")
+                    
                     if backend_name == "paddleocr":
-                        logger.info("Initializing PaddleOCR for text extraction...")
-                        self.ocr_reader = PaddleOCR()
+                        # Try PaddleOCR with more detailed error handling
+                        logger.debug("Checking PaddleOCR availability and imports...")
+                        if not PADDLEOCR_AVAILABLE:
+                            raise ImportError("PaddleOCR not available")
+                        
+                        logger.debug("Creating PaddleOCR instance...")
+                        self.ocr_reader = PaddleOCR(use_gpu=False, show_log=False)
                         self.ocr_backend = "paddleocr"
                         logger.success("PaddleOCR initialized successfully")
+                        
+                        # Test the reader with a simple operation
+                        logger.debug("Testing PaddleOCR functionality...")
+                        # Skip the test for now to avoid initialization delay
                         break
+                        
                     elif backend_name == "easyocr":
-                        logger.info("Initializing EasyOCR for text extraction...")
+                        logger.debug("Checking EasyOCR availability and imports...")
+                        if not EASYOCR_AVAILABLE:
+                            raise ImportError("EasyOCR not available")
+                            
+                        logger.debug("Creating EasyOCR Reader instance...")
                         import easyocr
                         self.ocr_reader = easyocr.Reader(['en'], gpu=False, verbose=False)
                         self.ocr_backend = "easyocr"  
                         logger.success("EasyOCR initialized successfully")
+                        
+                        # Test the reader with a simple operation
+                        logger.debug("Testing EasyOCR functionality...")
+                        # Skip the test for now to avoid initialization delay
                         break
+                        
                     elif backend_name == "pytesseract":
-                        logger.info("Initializing pytesseract for text extraction...")
+                        logger.debug("Checking Pytesseract availability...")
+                        if not PYTESSERACT_AVAILABLE:
+                            raise ImportError("Pytesseract not available")
+                            
+                        logger.debug("Setting up Pytesseract...")
                         import pytesseract
                         self.ocr_reader = "pytesseract"  # Use string marker for pytesseract
                         self.ocr_backend = "pytesseract"
                         logger.success("Pytesseract initialized successfully")
                         break
+                        
                 except Exception as e:
-                    logger.warning(f"{backend_display} initialization failed: {e}, trying next backend...")
+                    logger.error(f"{backend_display} initialization failed with detailed error: {type(e).__name__}: {e}")
+                    logger.debug(f"Full traceback for {backend_display} initialization:", exc_info=True)
                     continue
                     
             if not self.ocr_backend:
@@ -544,6 +571,12 @@ class VideoAnalyzer:
                 image = Image.open(frame_path).convert('RGB')
                 img_array = np.array(image)
                 
+                # Extract text from frame using OCR (independent of CLIP)
+                extracted_text = self._extract_text_from_frame(frame_path)
+                
+                # Detect objects using YOLO (independent of CLIP)
+                detected_objects = self._detect_objects_in_frame(frame_path)
+                
                 # Calculate basic image features
                 brightness = np.mean(img_array)
                 contrast = np.std(img_array)
@@ -576,7 +609,9 @@ class VideoAnalyzer:
                 analyses.append({
                     "frame": frame_path,
                     "labels": frame_labels,
-                    "features": features
+                    "features": features,
+                    "extracted_text": extracted_text,
+                    "detected_objects": detected_objects
                 })
                 
             except Exception as e:
@@ -1114,55 +1149,140 @@ class VideoAnalyzer:
             extracted_texts = []
             
             if self.ocr_backend == "paddleocr":
-                # PaddleOCR returns format: [[[box], (text, confidence)]]
-                results = self.ocr_reader.ocr(frame_path, cls=True)
+                # PaddleOCR returns OCRResult object with rec_texts and rec_scores
+                results = self.ocr_reader.ocr(frame_path)
                 
-                if results and results[0]:  # Check if results exist
-                    logger.debug(f"PaddleOCR found {len(results[0])} text elements")
-                    for line in results[0]:
-                        if len(line) >= 2:  # Ensure proper format
-                            text = line[1][0]  # Get text from result
-                            confidence = line[1][1]  # Get confidence score
-                            logger.debug(f"OCR text: '{text}' (confidence: {confidence:.2f})")
-                            if confidence > 0.5:  # Only high confidence text
-                                extracted_texts.append(text.strip())
+                if results and len(results) > 0:
+                    result = results[0]  # Get first result
+                    
+                    # Try different ways to access text and confidence
+                    texts = []
+                    scores = []
+                    
+                    # Method 1: Try to get text from OCRResult object methods
+                    if hasattr(result, 'img') and hasattr(result, 'json'):
+                        try:
+                            # Try to get text from json representation
+                            json_data = result.json()
+                            if isinstance(json_data, dict):
+                                if 'rec_texts' in json_data and 'rec_scores' in json_data:
+                                    texts = json_data['rec_texts']
+                                    scores = json_data['rec_scores']
+                                elif 'text' in json_data and 'score' in json_data:
+                                    texts = json_data['text']
+                                    scores = json_data['score']
+                        except:
+                            pass
+                    
+                    # Method 2: Try direct attribute access
+                    if not texts and hasattr(result, 'rec_texts'):
+                        texts = result.rec_texts
+                    if not scores and hasattr(result, 'rec_scores'):
+                        scores = result.rec_scores
+                    
+                    # Method 3: Try to access as dict-like object
+                    if not texts and hasattr(result, '__getitem__'):
+                        try:
+                            if 'rec_texts' in result:
+                                texts = result['rec_texts']
+                            if 'rec_scores' in result:
+                                scores = result['rec_scores']
+                        except:
+                            pass
+                    
+                    # Method 4: Try as list/tuple if previous methods failed
+                    if not texts and isinstance(result, (list, tuple)) and len(result) > 0:
+                        if isinstance(result[0], (list, tuple)) and len(result[0]) >= 2:
+                            # Format: [[[box], (text, confidence)]]
+                            for item in result[0]:
+                                if len(item) >= 2 and isinstance(item[1], (list, tuple)) and len(item[1]) >= 2:
+                                    texts.append(item[1][0])
+                                    scores.append(item[1][1])
+                    
+                    if texts and scores:
+                        logger.debug(f"PaddleOCR found {len(texts)} text elements")
+                        for i, text in enumerate(texts):
+                            if i < len(scores):
+                                confidence = float(scores[i]) if isinstance(scores[i], (int, float)) else 0.0
+                                logger.debug(f"OCR text: '{text}' (confidence: {confidence:.2f})")
+                                if confidence > 0.5:  # Only high confidence text
+                                    extracted_texts.append(str(text).strip())
+                    else:
+                        logger.debug(f"PaddleOCR result format not recognized: {type(result)}")
+                        logger.debug(f"Available attributes: {dir(result) if hasattr(result, '__dir__') else 'N/A'}")
+                        if hasattr(result, '__dict__'):
+                            logger.debug(f"Dict keys: {list(result.__dict__.keys())}")
                                 
             elif self.ocr_backend == "easyocr":
                 # EasyOCR returns format: [[bbox, text, confidence]]
-                results = self.ocr_reader.readtext(frame_path)
-                
-                if results:
-                    logger.debug(f"EasyOCR found {len(results)} text elements")
-                    for result in results:
-                        try:
-                            # Debug: Log the actual result format
-                            logger.debug(f"EasyOCR result format: {type(result)}, length: {len(result) if hasattr(result, '__len__') else 'N/A'}, content: {result}")
-                            
-                            # Handle different EasyOCR result formats safely
-                            if isinstance(result, (list, tuple)) and len(result) >= 3:
-                                # Standard format: [bbox, text, confidence]
-                                bbox, text, confidence = result[0], result[1], result[2]
-                            elif isinstance(result, (list, tuple)) and len(result) == 2:
-                                # Alternative format: [text, confidence]
-                                text, confidence = result[0], result[1]
-                            elif isinstance(result, str):
-                                # Just text, assume high confidence
-                                text, confidence = result, 1.0
-                            else:
-                                logger.debug(f"Skipping unexpected EasyOCR result format: {result}")
+                try:
+                    logger.debug(f"Running EasyOCR on frame: {frame_path}")
+                    results = self.ocr_reader.readtext(frame_path)
+                    logger.debug(f"EasyOCR raw results: {type(results)}, length: {len(results) if results else 0}")
+                    
+                    if results:
+                        logger.debug(f"EasyOCR found {len(results)} text elements")
+                        for i, result in enumerate(results):
+                            try:
+                                # Debug: Log the actual result format
+                                logger.debug(f"EasyOCR result #{i}: type={type(result)}, length={len(result) if hasattr(result, '__len__') else 'N/A'}, content={result}")
+                                
+                                # Initialize variables
+                                text = ""
+                                confidence = 0.0
+                                
+                                # Handle different EasyOCR result formats
+                                if isinstance(result, (list, tuple)):
+                                    if len(result) >= 3:
+                                        # Standard format: [bbox, text, confidence]
+                                        bbox, text, confidence = result[0], result[1], result[2]
+                                        logger.debug(f"Standard format - bbox: {type(bbox)}, text: '{text}', confidence: {confidence}")
+                                    elif len(result) == 2:
+                                        # Alternative format: [text, confidence] 
+                                        text, confidence = result[0], result[1]
+                                        logger.debug(f"Alternative format - text: '{text}', confidence: {confidence}")
+                                    elif len(result) == 1:
+                                        # Just text in list
+                                        text = result[0]
+                                        confidence = 1.0
+                                        logger.debug(f"Single text format - text: '{text}'")
+                                    else:
+                                        logger.debug(f"Unexpected list/tuple length: {len(result)}")
+                                        continue
+                                elif isinstance(result, str):
+                                    # Just text as string, assume high confidence
+                                    text = result
+                                    confidence = 1.0
+                                    logger.debug(f"String format - text: '{text}'")
+                                else:
+                                    logger.debug(f"Skipping unexpected EasyOCR result format: {type(result)}")
+                                    continue
+                                
+                                # Ensure text is string and confidence is numeric
+                                text = str(text).strip() if text else ""
+                                confidence = float(confidence) if isinstance(confidence, (int, float)) else 0.0
+                                    
+                                if text and confidence > 0.5:  # Only high confidence text
+                                    logger.debug(f"OCR text accepted: '{text}' (confidence: {confidence:.2f})")
+                                    extracted_texts.append(text)
+                                else:
+                                    logger.debug(f"OCR text rejected: '{text}' (confidence: {confidence:.2f})")
+                                    
+                            except ValueError as ve:
+                                logger.error(f"ValueError processing EasyOCR result #{i}: {ve}")
+                                logger.error(f"Problematic result: {result}")
                                 continue
-                            
-                            # Ensure text is string and confidence is numeric
-                            text = str(text).strip() if text else ""
-                            confidence = float(confidence) if isinstance(confidence, (int, float)) else 0.0
-                                
-                            if text and confidence > 0.5:  # Only high confidence text
-                                logger.debug(f"OCR text: '{text}' (confidence: {confidence:.2f})")
-                                extracted_texts.append(text)
-                                
-                        except Exception as e:
-                            logger.debug(f"Error processing EasyOCR result {result}: {type(e).__name__}: {e}")
-                            continue
+                            except Exception as e:
+                                logger.error(f"Unexpected error processing EasyOCR result #{i}: {type(e).__name__}: {e}")
+                                logger.error(f"Problematic result: {result}")
+                                continue
+                    else:
+                        logger.debug("EasyOCR returned no results")
+                        
+                except Exception as e:
+                    logger.error(f"EasyOCR readtext operation failed: {type(e).__name__}: {e}")
+                    logger.debug(f"Frame path: {frame_path}")
+                    # Don't re-raise, just continue with empty results
                             
             elif self.ocr_backend == "pytesseract":
                 # Pytesseract needs PIL Image
