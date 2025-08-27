@@ -236,6 +236,7 @@ async def analyze_image(
             metadata=results.get("metadata", {}),
             caption=results.get("caption"),
             malay_summary=results.get("malay_summary"),
+            extracted_texts=results.get("extracted_texts", []),  # Include extracted texts from OCR
             message="Image analysis completed successfully"
         )
         

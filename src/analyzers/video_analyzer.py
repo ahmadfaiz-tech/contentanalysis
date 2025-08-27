@@ -354,7 +354,7 @@ class VideoAnalyzer:
             
     def analyze_video(self, video_path: str) -> Dict[str, Any]:
         """
-        Comprehensive video analysis
+        Comprehensive video analysis with progress tracking
         
         Args:
             video_path: Path to the video file
@@ -364,28 +364,44 @@ class VideoAnalyzer:
         """
         start_time = time.time()
         
-        # Validate video file
+        # Step 1: Validation (5%)
+        logger.info("🎬 [1%] Starting video analysis...")
         if not os.path.exists(video_path):
             return {"error": f"Video file not found: {video_path}"}
             
-        # Calculate file hash
+        # Step 2: File hash calculation (10%)
+        logger.info("📊 [5%] Calculating file hash...")
         file_hash = self._calculate_file_hash(video_path)
         
-        # Extract video metadata
+        # Step 3: Video metadata extraction (15%)
+        logger.info("📹 [10%] Extracting video metadata...")
         metadata = self._extract_video_metadata(video_path)
         
-        # Extract frames
+        # Step 4: Frame extraction (25%)
+        logger.info("🖼️ [15%] Extracting frames from video...")
         frames = self._extract_frames(video_path)
         if not frames:
             return {"error": "Failed to extract frames from video"}
             
-        logger.info(f"Extracted {len(frames)} frames from video")
+        logger.info(f"✅ [25%] Extracted {len(frames)} frames from video")
         
-        # Analyze frames
+        # Step 5: Frame analysis (65% - major processing step)
+        logger.info(f"🔍 [30%] Starting analysis of {len(frames)} frames...")
         frame_analyses = self._analyze_frames(frames)
         
-        # Extract all text from frames
-        extracted_texts = [frame.get('extracted_text', '') for frame in frame_analyses if frame.get('extracted_text')]
+        logger.info("📝 [70%] Processing extracted text and detected objects...")
+        # Extract all text from frames and apply cleaning
+        raw_extracted_texts = [frame.get('extracted_text', '') for frame in frame_analyses if frame.get('extracted_text')]
+        
+        # Apply text cleaning to all extracted texts
+        extracted_texts = []
+        for raw_text in raw_extracted_texts:
+            if raw_text and raw_text.strip():
+                cleaned_text = self._clean_extracted_text(raw_text)
+                if cleaned_text and cleaned_text.strip():
+                    extracted_texts.append(cleaned_text)
+        
+        logger.info(f"Text processing: {len(raw_extracted_texts)} raw texts -> {len(extracted_texts)} cleaned texts")
         
         # Collect all detected objects
         all_detected_objects = {}
@@ -396,9 +412,11 @@ class VideoAnalyzer:
                 else:
                     all_detected_objects[obj] = conf
         
+        logger.info("🏷️ [75%] Classifying video content...")
         # Classify video category using enhanced logic
         category = self._classify_video_category(frame_analyses, extracted_texts)
         
+        logger.info("🎞️ [80%] Detecting scenes and temporal features...")
         # Detect scenes
         scenes = self._detect_scenes(frame_analyses)
         
@@ -408,6 +426,7 @@ class VideoAnalyzer:
         # Extract temporal features
         temporal_features = self._extract_temporal_features(frame_analyses)
         
+        logger.info("📋 [85%] Generating video summaries...")
         # Generate video summary
         summary = self._generate_video_summary(frame_analyses, scenes)
         
@@ -415,16 +434,19 @@ class VideoAnalyzer:
         dominant_labels = self._get_dominant_labels(frame_analyses)
         malay_summary = self._generate_video_malay_summary(frame_analyses, extracted_texts, category, dominant_labels)
         
+        logger.info("🧮 [90%] Extracting feature vectors...")
         # Calculate feature vector for similarity
         feature_vector = self._extract_video_feature_vector(frames)
         
-        # Determine primary category
-        category = self._determine_video_category(aggregated_labels)
+        # Category already classified by _classify_video_category above - don't overwrite it!
+        # (Removed duplicate _determine_video_category call that was causing "uncategorized")
         
+        logger.info("🧹 [95%] Cleaning up temporary files...")
         # Clean up temporary frames
         self._cleanup_temp_frames(frames)
         
         processing_time = time.time() - start_time
+        logger.info(f"✅ [100%] Video analysis complete! Processed in {processing_time:.1f} seconds")
         
         # Add debugging information for transparency
         debug_info = {
@@ -550,8 +572,9 @@ class VideoAnalyzer:
         return frames
         
     def _analyze_frames(self, frame_paths: List[str]) -> List[dict]:
-        """Analyze individual frames using CLIP or alternative methods"""
+        """Analyze individual frames using CLIP or alternative methods with progress tracking"""
         analyses = []
+        total_frames = len(frame_paths)
         
         # Get text labels from config
         text_labels = self.config.get('custom_labels', [
@@ -567,6 +590,10 @@ class VideoAnalyzer:
             logger.warning("CLIP not available, using basic frame analysis")
             return self._analyze_frames_without_clip(frame_paths)
         
+        logger.info(f"🤖 Using CLIP with {len(text_labels)} labels for frame analysis")
+        logger.debug(f"CLIP implementation: {CLIP_AVAILABLE}")
+        logger.debug(f"Sample labels: {text_labels[:5]}...")
+        
         # Prepare text tokens based on CLIP implementation
         if CLIP_AVAILABLE == True:
             text_tokens = clip.tokenize(text_labels).to(self.device)
@@ -574,8 +601,13 @@ class VideoAnalyzer:
             # Transformers CLIP handles tokenization differently
             pass
         
-        for frame_path in frame_paths:
+        for i, frame_path in enumerate(frame_paths):
             try:
+                # Progress tracking for frame analysis (30% to 65%)
+                frame_progress = 30 + int((i / total_frames) * 35)
+                if i % max(1, total_frames // 10) == 0:  # Log every 10% of frames
+                    logger.info(f"🔍 [{frame_progress}%] Analyzing frame {i+1}/{total_frames}...")
+                
                 # Load and preprocess frame
                 image = Image.open(frame_path).convert('RGB')
                 
@@ -587,38 +619,62 @@ class VideoAnalyzer:
                 
                 if CLIP_AVAILABLE == True:
                     # OpenAI CLIP
-                    image_tensor = self.processors['clip'](image).unsqueeze(0).to(self.device)
-                    
-                    with torch.no_grad():
-                        image_features = self.models['clip'].encode_image(image_tensor)
-                        text_features = self.models['clip'].encode_text(text_tokens)
+                    try:
+                        image_tensor = self.processors['clip'](image).unsqueeze(0).to(self.device)
                         
-                        # Normalize features
-                        image_features = image_features / image_features.norm(dim=1, keepdim=True)
-                        text_features = text_features / text_features.norm(dim=1, keepdim=True)
-                        
-                        # Calculate similarity
-                        similarity = (100.0 * image_features @ text_features.T).softmax(dim=-1)
+                        with torch.no_grad():
+                            image_features = self.models['clip'].encode_image(image_tensor)
+                            text_features = self.models['clip'].encode_text(text_tokens)
+                            
+                            # Normalize features
+                            image_features = image_features / image_features.norm(dim=1, keepdim=True)
+                            text_features = text_features / text_features.norm(dim=1, keepdim=True)
+                            
+                            # Calculate similarity
+                            similarity = (100.0 * image_features @ text_features.T).softmax(dim=-1)
+                            
+                    except Exception as clip_error:
+                        logger.error(f"OpenAI CLIP processing failed: {clip_error}")
+                        # Fallback to empty similarity
+                        similarity = torch.zeros(1, len(text_labels))
+                        image_features = torch.zeros(1, 512)
                         
                 elif CLIP_AVAILABLE == "transformers":
                     # Transformers CLIP
-                    inputs = self.processors['clip'](text=text_labels, images=image, 
-                                                  return_tensors="pt", padding=True)
-                    inputs = {k: v.to(self.device) for k, v in inputs.items()}
-                    
-                    with torch.no_grad():
-                        outputs = self.models['clip'](**inputs)
-                        similarity = outputs.logits_per_image.softmax(dim=-1)
+                    try:
+                        inputs = self.processors['clip'](text=text_labels, images=image, 
+                                                      return_tensors="pt", padding=True)
+                        inputs = {k: v.to(self.device) for k, v in inputs.items()}
                         
-                        # Get image features for similarity later
-                        image_features = outputs.image_embeds
-                        image_features = image_features / image_features.norm(dim=1, keepdim=True)
+                        with torch.no_grad():
+                            outputs = self.models['clip'](**inputs)
+                            similarity = outputs.logits_per_image.softmax(dim=-1)
+                            
+                            # Get image features for similarity later
+                            image_features = outputs.image_embeds
+                            image_features = image_features / image_features.norm(dim=1, keepdim=True)
+                            
+                    except Exception as clip_error:
+                        logger.error(f"Transformers CLIP processing failed: {clip_error}")
+                        # Fallback to empty similarity
+                        similarity = torch.zeros(1, len(text_labels))
+                        image_features = torch.zeros(1, 512)
+                
+                else:
+                    logger.warning(f"Unknown CLIP status: {CLIP_AVAILABLE}")
+                    similarity = torch.zeros(1, len(text_labels))
+                    image_features = torch.zeros(1, 512)
                 
                 # Convert to dictionary
                 frame_labels = {}
-                for i, label in enumerate(text_labels):
+                for label_idx, label in enumerate(text_labels):
                     clean_label = label.replace("a video of ", "").replace("a ", "")
-                    frame_labels[clean_label] = float(similarity[0][i])
+                    frame_labels[clean_label] = float(similarity[0][label_idx])
+                
+                # Log CLIP results for debugging
+                top_labels = sorted(frame_labels.items(), key=lambda x: x[1], reverse=True)[:3]
+                if top_labels and top_labels[0][1] > 0.1:  # Only log if reasonable confidence
+                    logger.debug(f"CLIP top labels: {[(label, f'{conf:.3f}') for label, conf in top_labels]}")
                     
                 analyses.append({
                     "frame": frame_path,
@@ -630,6 +686,15 @@ class VideoAnalyzer:
                 
             except Exception as e:
                 logger.error(f"Failed to analyze frame {frame_path}: {e}")
+                logger.error(f"Error type: {type(e).__name__}")
+                # Add empty analysis to maintain frame count
+                analyses.append({
+                    "frame": frame_path,
+                    "labels": {},
+                    "features": np.zeros(512),  # Empty feature vector
+                    "extracted_text": "",
+                    "detected_objects": {}
+                })
                 
         return analyses
         
@@ -1210,6 +1275,40 @@ class VideoAnalyzer:
             logger.error(f"YOLO object detection failed for {frame_path}: {e}")
             return {}
     
+    def _clean_extracted_text(self, text: str) -> str:
+        """Clean extracted text by removing noise characters and symbols"""
+        if not text:
+            return ""
+        
+        # Remove common OCR noise characters
+        # @ symbols, | separators, and other character noise
+        import re
+        
+        # Clean text step by step
+        cleaned = text
+        
+        # Remove @ symbols that appear as prefixes (e.g., "@ORANG" -> "ORANG")
+        cleaned = re.sub(r'@+', '', cleaned)
+        
+        # Replace | separators with spaces (e.g., "DOSA UNTUK | JUSTIFY" -> "DOSA UNTUK JUSTIFY")
+        cleaned = re.sub(r'\s*\|\s*', ' ', cleaned)
+        
+        # Remove other common OCR noise characters
+        noise_chars = ['~', '`', '^', '_', '#', '$', '%', '&', '*', '=', '+', '<', '>', '{', '}', '[', ']']
+        for char in noise_chars:
+            cleaned = cleaned.replace(char, '')
+        
+        # Clean up multiple spaces
+        cleaned = re.sub(r'\s+', ' ', cleaned)
+        
+        # Remove leading/trailing whitespace
+        cleaned = cleaned.strip()
+        
+        if cleaned != text and cleaned:
+            logger.debug(f"Text cleaned: '{text}' -> '{cleaned}'")
+        
+        return cleaned
+    
     def _extract_text_from_frame(self, frame_path: str) -> str:
         """Extract text from video frame using available OCR backend"""
         try:
@@ -1606,10 +1705,17 @@ class VideoAnalyzer:
                 logger.debug(f"Unknown OCR backend: {self.ocr_backend}")
             
             final_text = " | ".join(extracted_texts) if extracted_texts else ""
-            if final_text:
-                logger.info(f"[{self.ocr_backend}] Extracted text: '{final_text}'")
             
-            return final_text
+            # Clean the extracted text to remove noise
+            if final_text:
+                cleaned_text = self._clean_extracted_text(final_text)
+                if cleaned_text:
+                    logger.info(f"[{self.ocr_backend}] Extracted text: '{cleaned_text}'")
+                    return cleaned_text
+                else:
+                    logger.debug(f"[{self.ocr_backend}] Text cleaned to empty, original: '{final_text}'")
+            
+            return cleaned_text if 'cleaned_text' in locals() else ""
             
         except Exception as e:
             logger.error(f"OCR text extraction failed for {frame_path} using {self.ocr_backend}: {e}")
@@ -1775,16 +1881,46 @@ class VideoAnalyzer:
             best_category = "entertainment"  # Default
             best_score = 0
             
+            # Log all scores for debugging
+            logger.info("🏷️  Category classification scores:")
             for category, data in category_scores.items():
-                if data["score"] > best_score and data["score"] >= 1.0:  # Minimum evidence threshold
+                if data["score"] > 0:
+                    logger.info(f"   {category}: {data['score']:.2f} - {len(data['evidence'])} evidence")
+                    if data["evidence"]:
+                        logger.debug(f"     Evidence: {'; '.join(data['evidence'][:2])}")
+            
+            # Lower the threshold and improve selection logic
+            for category, data in category_scores.items():
+                if data["score"] > best_score and data["score"] >= 0.5:  # Lowered threshold from 1.0 to 0.5
                     best_category = category
                     best_score = data["score"]
                     
                     # Log evidence for debugging
                     if data["evidence"]:
                         evidence_str = ", ".join(data["evidence"][:3])  # First 3 pieces of evidence
-                        logger.info(f"Category '{category}' selected with evidence: {evidence_str}")
+                        logger.info(f"✅ Category '{category}' selected with evidence: {evidence_str}")
             
+            # Special fallback logic based on text content
+            if best_category == "entertainment" and all_text:
+                # Check for religious/moral content (common in Malay motivational videos)
+                religious_keywords = ["allah", "dosa", "aurat", "solat", "hukum", "islam", "tuhan", "agama", "iman"]
+                moral_keywords = ["moral", "etika", "nilai", "benar", "salah", "baik", "jahat"]
+                
+                religious_found = any(keyword in all_text for keyword in religious_keywords)
+                moral_found = any(keyword in all_text for keyword in moral_keywords)
+                
+                if religious_found or moral_found:
+                    best_category = "motivation"
+                    logger.info(f"✅ Category changed to 'motivation' based on religious/moral content")
+                    
+                # Check for social commentary/discussion
+                discussion_keywords = ["cakap", "kata", "sebab", "kenapa", "jangan", "kita", "korang"]
+                if any(keyword in all_text for keyword in discussion_keywords) and 'person' in detected_objects:
+                    if best_category == "entertainment":  # Only change if still default
+                        best_category = "people"
+                        logger.info(f"✅ Category changed to 'people' based on discussion content with person")
+            
+            logger.info(f"🎯 Final category: {best_category} (score: {best_score:.2f})")
             return best_category
             
         except Exception as e:

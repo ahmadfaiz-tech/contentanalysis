@@ -11,6 +11,8 @@ import numpy as np
 from PIL import Image
 from loguru import logger
 from torchvision import models, transforms
+import cv2
+import re
 
 # Try to import CLIP with fallback options
 try:
@@ -32,6 +34,75 @@ try:
     BLIP_AVAILABLE = True
 except ImportError:
     BLIP_AVAILABLE = False
+
+# Try to import OCR libraries (same as video analyzer)
+OCR_BACKEND = None
+
+# Try PaddleOCR first
+try:
+    from paddleocr import PaddleOCR
+    import paddle
+    PADDLEOCR_AVAILABLE = True
+    logger.info("PaddleOCR import successful for image analysis")
+except ImportError as e:
+    PADDLEOCR_AVAILABLE = False
+    logger.warning(f"PaddleOCR not available for images: {e}")
+except Exception as e:
+    PADDLEOCR_AVAILABLE = False
+    logger.error(f"PaddleOCR import error for images: {e}")
+
+# Try EasyOCR
+EASYOCR_AVAILABLE = False
+try:
+    import easyocr
+    EASYOCR_AVAILABLE = True
+    logger.info("EasyOCR loaded successfully for image analysis")
+except ImportError as e:
+    EASYOCR_AVAILABLE = False
+    logger.warning(f"EasyOCR not available for images: {e}")
+except Exception as e:
+    EASYOCR_AVAILABLE = False
+    logger.error(f"EasyOCR initialization error for images: {e}")
+
+# Try pytesseract
+PYTESSERACT_AVAILABLE = False
+try:
+    import pytesseract
+    PYTESSERACT_AVAILABLE = True
+    logger.info("Pytesseract loaded successfully for image analysis")
+except ImportError as e:
+    PYTESSERACT_AVAILABLE = False
+    logger.warning(f"Pytesseract not available for images: {e}")
+except Exception as e:
+    PYTESSERACT_AVAILABLE = False
+    logger.error(f"Pytesseract initialization error for images: {e}")
+
+# Set default OCR backend based on availability (same priority as video)
+if PADDLEOCR_AVAILABLE:
+    OCR_BACKEND = "paddleocr"
+elif PYTESSERACT_AVAILABLE:
+    OCR_BACKEND = "pytesseract"
+else:
+    OCR_BACKEND = None
+    
+logger.info("Image OCR backends available:")
+if PADDLEOCR_AVAILABLE:
+    logger.info("  ✓ PaddleOCR")
+else:
+    logger.error("  ❌ PaddleOCR - NOT AVAILABLE")
+if EASYOCR_AVAILABLE:
+    logger.info("  ✓ EasyOCR")
+else:
+    logger.info("  - EasyOCR - Not available")
+if PYTESSERACT_AVAILABLE:
+    logger.info("  ✓ Pytesseract")
+else:
+    logger.error("  ❌ Pytesseract - NOT AVAILABLE")
+    
+if OCR_BACKEND:
+    logger.info(f"Default image OCR backend selected: {OCR_BACKEND}")
+else:
+    logger.error("🚨 CRITICAL: No OCR backend available for images - text extraction will be disabled!")
 
 
 class ImageAnalyzer:
@@ -104,6 +175,69 @@ class ImageAnalyzer:
             else:
                 logger.warning("BLIP not available, captions will be based on labels only")
             
+            # Initialize OCR reader with proper fallback (same as video analyzer)
+            self.ocr_reader = None
+            self.ocr_backend = None
+            self.fallback_ocr_backends = []
+            
+            # Build list of OCR backends to try in priority order
+            ocr_backends_to_try = []
+            
+            if PADDLEOCR_AVAILABLE:
+                ocr_backends_to_try.append(("paddleocr", "PaddleOCR"))
+            
+            # Re-enable EasyOCR as fallback (fixed unpacking issue with numpy arrays)
+            if EASYOCR_AVAILABLE:
+                ocr_backends_to_try.append(("easyocr", "EasyOCR"))
+                
+            if PYTESSERACT_AVAILABLE:
+                ocr_backends_to_try.append(("pytesseract", "Pytesseract"))
+            
+            # Try each OCR backend until one works
+            ocr_initialized = False
+            for backend_name, backend_display_name in ocr_backends_to_try:
+                if ocr_initialized:
+                    # Add remaining backends as fallback options
+                    self.fallback_ocr_backends.append(backend_name)
+                    continue
+                    
+                try:
+                    logger.info(f"Attempting to initialize {backend_display_name} for image text extraction...")
+                    
+                    if backend_name == "paddleocr":
+                        # Try to initialize PaddleOCR
+                        self.ocr_reader = PaddleOCR()
+                        self.ocr_backend = "paddleocr"
+                        logger.success("PaddleOCR initialized for image analysis")
+                        ocr_initialized = True
+                        
+                    elif backend_name == "easyocr":
+                        # Initialize EasyOCR
+                        self.ocr_reader = easyocr.Reader(['en'], gpu=False, verbose=False)
+                        self.ocr_backend = "easyocr"
+                        logger.success("EasyOCR initialized successfully for image analysis")
+                        ocr_initialized = True
+                        
+                    elif backend_name == "pytesseract":
+                        # Pytesseract doesn't need initialization
+                        self.ocr_reader = "pytesseract"  # Use string marker
+                        self.ocr_backend = "pytesseract"
+                        logger.success("Pytesseract initialized for image analysis")
+                        ocr_initialized = True
+                        
+                except Exception as e:
+                    logger.error(f"🚨 {backend_display_name} initialization failed for images: {e}")
+                    if backend_name == "paddleocr":
+                        logger.error("PaddleOCR dependency issue in image analyzer - will try fallback backends")
+                    continue
+            
+            if self.ocr_backend:
+                logger.info(f"OCR backend '{self.ocr_backend}' initialized successfully for images")
+                if self.fallback_ocr_backends:
+                    logger.info(f"Fallback OCR backends available for images: {self.fallback_ocr_backends}")
+            else:
+                logger.warning("❌ No OCR backend could be initialized for images - text extraction disabled!")
+                
             logger.success("All models loaded successfully")
             
         except Exception as e:
@@ -393,6 +527,241 @@ class ImageAnalyzer:
             980: "volcano"
         }
         
+    def _clean_extracted_text(self, text: str) -> str:
+        """Clean extracted text by removing noise characters and symbols (same as video analyzer)"""
+        if not text:
+            return ""
+        
+        # Remove common OCR noise characters
+        # @ symbols, | separators, and other character noise
+        
+        # Clean text step by step
+        cleaned = text
+        
+        # Remove @ symbols that appear as prefixes (e.g., "@ORANG" -> "ORANG")
+        cleaned = re.sub(r'@+', '', cleaned)
+        
+        # Replace | separators with spaces (e.g., "DOSA UNTUK | JUSTIFY" -> "DOSA UNTUK JUSTIFY")
+        cleaned = re.sub(r'\s*\|\s*', ' ', cleaned)
+        
+        # Remove other common OCR noise characters
+        noise_chars = ['~', '`', '^', '_', '#', '$', '%', '&', '*', '=', '+', '<', '>', '{', '}', '[', ']']
+        for char in noise_chars:
+            cleaned = cleaned.replace(char, '')
+        
+        # Clean up multiple spaces
+        cleaned = re.sub(r'\s+', ' ', cleaned)
+        
+        # Remove leading/trailing whitespace
+        cleaned = cleaned.strip()
+        
+        if cleaned != text and cleaned:
+            logger.debug(f"Image text cleaned: '{text}' -> '{cleaned}'")
+        
+        return cleaned
+    
+    def _extract_text_from_image(self, image_path: str) -> str:
+        """Extract text from image using available OCR backend (adapted from video analyzer)"""
+        try:
+            if not self.ocr_reader or not self.ocr_backend:
+                logger.debug("No OCR backend available for image")
+                return ""
+            
+            logger.debug(f"Attempting OCR on image using {self.ocr_backend}: {image_path}")
+            extracted_texts = []
+            
+            if self.ocr_backend == "paddleocr":
+                # PaddleOCR processing
+                results = self.ocr_reader.ocr(image_path)
+                
+                if results and len(results) > 0:
+                    result = results[0]  # Get first result
+                    
+                    texts = []
+                    scores = []
+                    
+                    # Try different ways to access text and confidence (same as video analyzer)
+                    if hasattr(result, 'img') and hasattr(result, 'json'):
+                        try:
+                            json_data = result.json()
+                            if isinstance(json_data, dict):
+                                if 'rec_texts' in json_data and 'rec_scores' in json_data:
+                                    texts = json_data['rec_texts']
+                                    scores = json_data['rec_scores']
+                                elif 'text' in json_data and 'score' in json_data:
+                                    texts = json_data['text']
+                                    scores = json_data['score']
+                        except:
+                            pass
+                    
+                    # Method 2: Try direct attribute access
+                    if not texts and hasattr(result, 'rec_texts'):
+                        texts = result.rec_texts
+                    if not scores and hasattr(result, 'rec_scores'):
+                        scores = result.rec_scores
+                    
+                    # Method 3: Try as dict-like object
+                    if not texts and hasattr(result, '__getitem__'):
+                        try:
+                            if 'rec_texts' in result:
+                                texts = result['rec_texts']
+                            if 'rec_scores' in result:
+                                scores = result['rec_scores']
+                        except:
+                            pass
+                    
+                    # Method 4: Try as list/tuple
+                    if not texts and isinstance(result, (list, tuple)) and len(result) > 0:
+                        if isinstance(result[0], (list, tuple)) and len(result[0]) >= 2:
+                            for item in result[0]:
+                                if len(item) >= 2 and isinstance(item[1], (list, tuple)) and len(item[1]) >= 2:
+                                    texts.append(item[1][0])
+                                    scores.append(item[1][1])
+                    
+                    if texts and scores:
+                        logger.debug(f"PaddleOCR found {len(texts)} text elements in image")
+                        for i, text in enumerate(texts):
+                            if i < len(scores):
+                                confidence = float(scores[i]) if isinstance(scores[i], (int, float)) else 0.0
+                                logger.debug(f"Image OCR text: '{text}' (confidence: {confidence:.2f})")
+                                if confidence > 0.5:  # Only high confidence text
+                                    extracted_texts.append(str(text).strip())
+                                    
+            elif self.ocr_backend == "easyocr":
+                # EasyOCR processing (same preprocessing as video analyzer)
+                img = cv2.imread(image_path)
+                if img is None:
+                    logger.error(f"Could not load image: {image_path}")
+                    return ""
+                
+                # Convert to grayscale for EasyOCR
+                if len(img.shape) == 3:
+                    gray_img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+                else:
+                    gray_img = img.copy()
+                
+                # Ensure exactly 2D shape for EasyOCR
+                if len(gray_img.shape) == 3:
+                    gray_img = np.squeeze(gray_img)
+                
+                if len(gray_img.shape) == 3 and gray_img.shape[2] == 1:
+                    gray_img = gray_img[:, :, 0]
+                
+                # Final validation - MUST be exactly 2D
+                if len(gray_img.shape) != 2:
+                    logger.error(f"CRITICAL: Grayscale image has wrong dimensions: {gray_img.shape}")
+                    return ""
+                
+                # Ensure proper data type
+                if gray_img.dtype != np.uint8:
+                    gray_img = gray_img.astype(np.uint8)
+                
+                logger.debug(f"✅ Final grayscale image for EasyOCR: shape={gray_img.shape}, dtype={gray_img.dtype}")
+                
+                try:
+                    # Use same progressive fallback as video analyzer
+                    easyocr_attempts = [
+                        ("numpy array, detail=1", lambda: self.ocr_reader.readtext(gray_img, detail=1)),
+                        ("numpy array, detail=1, paragraph=False", lambda: self.ocr_reader.readtext(gray_img, detail=1, paragraph=False)),
+                        ("file path, detail=1", lambda: self.ocr_reader.readtext(image_path, detail=1)),
+                        ("file path, default", lambda: self.ocr_reader.readtext(image_path))
+                    ]
+                    
+                    results = None
+                    last_error = None
+                    
+                    for attempt_name, attempt_func in easyocr_attempts:
+                        try:
+                            logger.debug(f"EasyOCR attempt: {attempt_name}")
+                            results = attempt_func()
+                            logger.debug(f"EasyOCR success with {attempt_name}: {len(results) if results else 0} results found")
+                            break
+                        except Exception as attempt_error:
+                            logger.warning(f"EasyOCR attempt '{attempt_name}' failed: {attempt_error}")
+                            last_error = attempt_error
+                            continue
+                    
+                    if results is None:
+                        raise last_error if last_error else Exception("All EasyOCR attempts failed")
+                        
+                except Exception as readtext_error:
+                    logger.error(f"EasyOCR failed for image: {readtext_error}")
+                    results = []
+                
+                # Process EasyOCR results
+                if results:
+                    logger.debug(f"EasyOCR found {len(results)} text elements in image")
+                    for result in results:
+                        try:
+                            text = ""
+                            confidence = 0.0
+                            
+                            if isinstance(result, (list, tuple)):
+                                if len(result) >= 3:
+                                    # Standard EasyOCR format: [bbox, text, confidence]
+                                    text = result[1]
+                                    confidence = result[2]
+                                elif len(result) == 2:
+                                    text = result[0]
+                                    confidence = result[1]
+                                elif len(result) == 1:
+                                    text = result[0]
+                                    confidence = 1.0
+                            elif isinstance(result, str):
+                                text = result
+                                confidence = 1.0
+                            
+                            # Ensure text is string and confidence is numeric
+                            text = str(text).strip() if text else ""
+                            confidence = float(confidence) if isinstance(confidence, (int, float)) else 0.0
+                                
+                            if text and confidence > 0.5:  # Only high confidence text
+                                logger.debug(f"Image OCR text accepted: '{text}' (confidence: {confidence:.2f})")
+                                extracted_texts.append(text)
+                                
+                        except Exception as e:
+                            logger.error(f"Error processing EasyOCR result: {e}")
+                            continue
+                            
+            elif self.ocr_backend == "pytesseract":
+                # Pytesseract processing
+                try:
+                    import pytesseract
+                    
+                    image = Image.open(image_path)
+                    # Get text with confidence scores
+                    data = pytesseract.image_to_data(image, output_type=pytesseract.Output.DICT)
+                    
+                    n_boxes = len(data['text'])
+                    for i in range(n_boxes):
+                        text = str(data['text'][i]).strip()
+                        conf = int(data['conf'][i]) if data['conf'][i] != -1 else 0
+                        
+                        if conf > 50 and text:  # Confidence threshold for pytesseract
+                            logger.debug(f"Image OCR text: '{text}' (confidence: {conf}%)")
+                            extracted_texts.append(text)
+                            
+                except Exception as pytesseract_error:
+                    logger.error(f"Pytesseract failed for image: {pytesseract_error}")
+            
+            # Join and clean extracted texts
+            final_text = " | ".join(extracted_texts) if extracted_texts else ""
+            
+            # Clean the extracted text to remove noise
+            if final_text:
+                cleaned_text = self._clean_extracted_text(final_text)
+                if cleaned_text:
+                    logger.info(f"[{self.ocr_backend}] Image extracted text: '{cleaned_text}'")
+                    return cleaned_text
+                else:
+                    logger.debug(f"[{self.ocr_backend}] Image text cleaned to empty, original: '{final_text}'")
+            
+            return cleaned_text if 'cleaned_text' in locals() else ""
+            
+        except Exception as e:
+            logger.error(f"OCR text extraction failed for image {image_path} using {self.ocr_backend}: {e}")
+            return ""
+        
     def analyze_image(self, image_path: str) -> Dict[str, Any]:
         """
         Comprehensive image analysis
@@ -425,6 +794,9 @@ class ImageAnalyzer:
         # Extract features for similarity search
         feature_vector = self._extract_feature_vector(image)
         
+        # Extract text from image using OCR
+        extracted_text = self._extract_text_from_image(image_path)
+        
         # Combine results
         labels = self._combine_labels(clip_results, resnet_results)
         confidence_scores = self._calculate_confidence_scores(labels)
@@ -447,6 +819,7 @@ class ImageAnalyzer:
             "category": category,
             "caption": caption,
             "malay_summary": malay_summary,
+            "extracted_texts": [extracted_text] if extracted_text else [],  # Convert to list format like video analyzer
             "processing_time": processing_time,
             "clip_results": clip_results,
             "resnet_results": resnet_results
