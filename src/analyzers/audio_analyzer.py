@@ -163,8 +163,8 @@ class AudioAnalyzer:
             # Initialize Whisper model for speech-to-text (preferred)
             if WHISPER_AVAILABLE:
                 logger.info("Initializing Whisper model...")
-                self.whisper_model = whisper.load_model("base")  # Good balance of speed/accuracy
-                logger.success("Whisper model loaded successfully")
+                self.whisper_model = whisper.load_model("small")  # Better accuracy for Malay speech
+                logger.success("Whisper small model loaded successfully")
             
             # Initialize SpeechRecognition as fallback
             if SPEECHRECOGNITION_AVAILABLE:
@@ -386,6 +386,45 @@ class AudioAnalyzer:
         except Exception as e:
             logger.warning(f"Failed to calculate file hash: {e}")
             return "unknown"
+            
+    def _preprocess_audio_for_transcription(self, audio_path: str) -> str:
+        """Basic audio preprocessing to improve transcription quality"""
+        try:
+            import tempfile
+            import soundfile as sf
+            from scipy.signal import wiener
+            
+            logger.debug("✓ Preprocessing audio for better transcription...")
+            
+            # Load audio
+            audio_data, sample_rate = sf.read(audio_path)
+            
+            # Convert stereo to mono if needed
+            if len(audio_data.shape) > 1:
+                audio_data = np.mean(audio_data, axis=1)
+                logger.debug("✓ Converted stereo to mono")
+            
+            # Normalize audio levels (prevent clipping and boost quiet audio)
+            if np.max(np.abs(audio_data)) > 0:
+                audio_data = audio_data / np.max(np.abs(audio_data)) * 0.9
+                logger.debug("✓ Normalized audio levels")
+            
+            # Basic noise reduction using Wiener filter (if scipy available)
+            try:
+                audio_data = wiener(audio_data, noise=0.1)
+                logger.debug("✓ Applied basic noise reduction")
+            except:
+                logger.debug("✓ Noise reduction skipped (scipy not available)")
+            
+            # Save preprocessed audio to temp file
+            with tempfile.NamedTemporaryFile(suffix='.wav', delete=False) as tmp_file:
+                sf.write(tmp_file.name, audio_data, sample_rate)
+                logger.debug(f"✓ Saved preprocessed audio to: {tmp_file.name}")
+                return tmp_file.name
+                
+        except Exception as e:
+            logger.warning(f"Audio preprocessing failed, using original: {e}")
+            return audio_path
     
     def _check_audio_presence(self, video_path: str) -> Tuple[bool, Dict[str, Any]]:
         """Check if video file has audio track and get basic info"""
@@ -1258,16 +1297,43 @@ class AudioAnalyzer:
             if WHISPER_AVAILABLE and self.whisper_model:
                 # Use Whisper for transcription (preferred)
                 logger.debug("Using Whisper for transcription...")
-                result = self.whisper_model.transcribe(audio_path)
+                
+                # Basic audio preprocessing for better transcription quality
+                processed_audio_path = self._preprocess_audio_for_transcription(audio_path)
+                
+                # Enhanced transcription parameters for better accuracy
+                transcribe_options = {
+                    "language": "ms",  # Specify Malay language
+                    "temperature": 0,  # More deterministic results
+                    "compression_ratio_threshold": 2.4,  # Better quality threshold
+                    "logprob_threshold": -1.0,  # Better quality threshold
+                    "no_speech_threshold": 0.6,  # Adjust silence detection
+                    "condition_on_previous_text": False,  # Fresh context for each segment
+                    "initial_prompt": "Percakapan dalam bahasa Melayu"  # Malay language hint
+                }
+                
+                logger.info(f"✓ Transcribing with enhanced parameters: language=ms, temperature=0")
+                result = self.whisper_model.transcribe(processed_audio_path, **transcribe_options)
+                
+                # Cleanup temporary preprocessed file if it was created
+                if processed_audio_path != audio_path:
+                    try:
+                        import os
+                        os.unlink(processed_audio_path)
+                        logger.debug("✓ Cleaned up temporary preprocessed audio file")
+                    except:
+                        pass
                 
                 content = {
                     "transcript": result["text"].strip(),
-                    "language": result.get("language", "unknown"),
+                    "language": result.get("language", "ms"),
                     "confidence": 1.0,  # Whisper doesn't provide confidence scores
-                    "method": "whisper"
+                    "method": "whisper_enhanced",
+                    "segments": len(result.get("segments", [])),
+                    "transcription_params": transcribe_options
                 }
                 
-                logger.info(f"✓ Whisper transcription completed: {len(content['transcript'])} characters")
+                logger.info(f"✓ Whisper transcription completed: {len(content['transcript'])} characters, {content['segments']} segments")
                 
             elif SPEECHRECOGNITION_AVAILABLE and self.sr_recognizer:
                 # Fallback to SpeechRecognition
