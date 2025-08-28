@@ -116,7 +116,7 @@ logger.info("OCR backends available for initialization:")
 if PADDLEOCR_AVAILABLE:
     logger.info("  ✓ PaddleOCR")
 else:
-    logger.error("  ❌ PaddleOCR - NOT AVAILABLE")
+    logger.error("  ✗ PaddleOCR - NOT AVAILABLE")
 if EASYOCR_AVAILABLE:
     logger.info("  ✓ EasyOCR (DISABLED due to unpacking bug)")
 else:
@@ -124,7 +124,7 @@ else:
 if PYTESSERACT_AVAILABLE:
     logger.info("  ✓ Pytesseract")
 else:
-    logger.error("  ❌ Pytesseract - NOT AVAILABLE")
+    logger.error("  ✗ Pytesseract - NOT AVAILABLE")
     
 if OCR_BACKEND:
     logger.info(f"Default OCR backend selected: {OCR_BACKEND}")
@@ -219,7 +219,7 @@ class VideoAnalyzer:
     
     def _preload_models_in_memory(self):
         """Pre-load models in memory untuk performance optimization"""
-        logger.info("🚀 Pre-loading models in memory for performance optimization...")
+        logger.info("✓ Pre-loading models in memory for performance optimization...")
         
         # Pre-load OCR models
         if self.ocr_reader and hasattr(self.ocr_reader, 'ocr'):
@@ -231,7 +231,7 @@ class VideoAnalyzer:
                 
                 # Warm up OCR
                 _ = self.ocr_reader.ocr(dummy_image_path)
-                logger.info("✅ OCR model pre-loaded and warmed up")
+                logger.info("✓ OCR model pre-loaded and warmed up")
                 
                 # Clean up dummy file
                 os.remove(dummy_image_path)
@@ -244,7 +244,7 @@ class VideoAnalyzer:
                 # Warm up YOLO with a dummy image
                 dummy_image = np.ones((640, 640, 3), dtype=np.uint8) * 255
                 _ = self.yolo_model(dummy_image, verbose=False)
-                logger.info("✅ YOLO model pre-loaded and warmed up")
+                logger.info("✓ YOLO model pre-loaded and warmed up")
             except Exception as e:
                 logger.warning(f"YOLO warm-up failed: {e}")
         
@@ -266,11 +266,11 @@ class VideoAnalyzer:
                     with torch.no_grad():
                         _ = self.models['clip'](**inputs)
                 
-                logger.info("✅ CLIP model pre-loaded and warmed up")
+                logger.info("✓ CLIP model pre-loaded and warmed up")
             except Exception as e:
                 logger.warning(f"CLIP warm-up failed: {e}")
         
-        logger.info("🚀 Model pre-loading completed - ready for fast processing!")
+        logger.info("✓ Model pre-loading completed - ready for fast processing!")
     
     def test_ocr_functionality(self, test_image_path: str = None) -> bool:
         """Test OCR functionality dengan sample image"""
@@ -303,7 +303,7 @@ class VideoAnalyzer:
             logger.info(f"OCR test result: '{result}'")
             
             if result and len(result.strip()) > 0:
-                logger.success("✅ OCR functionality test passed")
+                logger.success("✓ OCR functionality test passed")
                 return True
             else:
                 logger.warning("⚠️ OCR returned empty result")
@@ -669,14 +669,14 @@ class VideoAnalyzer:
         if not frames:
             return {"error": "Failed to extract frames from video"}
             
-        logger.info(f"✅ [25%] Extracted {len(frames)} frames from video")
+        logger.info(f"✓ [25%] Extracted {len(frames)} frames from video")
         
         # Step 5: Frame analysis (65% - major processing step) with parallel optimization
         logger.info(f"🔍 [30%] Starting analysis of {len(frames)} frames...")
         
         # ADVANCED OPTIMIZATION: Parallel processing for major components
         if self.parallel_processing and len(frames) > 15:
-            logger.info("🚀 Using parallel processing for frame analysis")
+            logger.info("✓ Using parallel processing for frame analysis")
             frame_analyses = self._analyze_frames_parallel(frames, metadata)
         else:
             frame_analyses = self._analyze_frames(frames, metadata)
@@ -762,7 +762,7 @@ class VideoAnalyzer:
         # Use the original frame count from the keyframe selection
         total_original_frames = len(frames)  # This is the original extracted frame count
         
-        logger.info(f"✅ [100%] Video analysis complete! Processed in {processing_time:.1f} seconds")
+        logger.info(f"✓ [100%] Video analysis complete! Processed in {processing_time:.1f} seconds")
         logger.info(f"⚡ Performance Stats:")
         logger.info(f"   📊 Frames processed: {self.stats['frames_processed']}/{total_original_frames}")
         logger.info(f"   ⏭️ Frames skipped: {self.stats['frames_skipped']}")
@@ -772,7 +772,7 @@ class VideoAnalyzer:
         
         # ADVANCED OPTIMIZATION STATS
         if self.parallel_processing:
-            logger.info(f"🚀 Advanced Optimization Stats:")
+            logger.info(f"✓ Advanced Optimization Stats:")
             logger.info(f"   🔄 Batch processing time: {self.stats['batch_processing_time']:.2f}s")
             logger.info(f"   ⚡ Parallel processing time: {self.stats['parallel_processing_time']:.2f}s")
             logger.info(f"   🎯 Total optimization savings: {self.stats['batch_processing_time'] + self.stats['parallel_processing_time']:.2f}s")
@@ -1043,7 +1043,7 @@ class VideoAnalyzer:
         if len(frame_paths) <= max_frames:
             return frame_paths
             
-        logger.info(f"🚀 Intelligent keyframe selection from {len(frame_paths)} frames (max: {max_frames})")
+        logger.info(f"✓ Intelligent keyframe selection from {len(frame_paths)} frames (max: {max_frames})")
         
         selected_frames = []
         
@@ -1219,7 +1219,7 @@ class VideoAnalyzer:
                             additional_frames.append(frame)
                             
                 selected_frames.extend(additional_frames)
-                logger.info(f"🔧 Added {len(additional_frames)} time-distributed frames for complete subtitle coverage")
+                logger.info(f"✓ Added {len(additional_frames)} time-distributed frames for complete subtitle coverage")
             
             # ADDITIONAL: For long videos, always ensure we have frames from beginning, middle, and end
             if len(frame_paths) > 50:
@@ -1249,7 +1249,7 @@ class VideoAnalyzer:
                             selected_frames.append(frame_paths[middle_frame_idx])
                             logger.debug(f"🎬 Added frame {middle_frame_idx} for segment {segment} coverage")
             
-            logger.info(f"✅ Intelligent keyframe selection: {len(frame_paths)} → {len(selected_frames)} frames")
+            logger.info(f"✓ Intelligent keyframe selection: {len(frame_paths)} → {len(selected_frames)} frames")
             logger.info(f"📊 Similar frames skipped: {similar_frames_skipped} (similarity threshold: {similarity_threshold})")
             logger.info(f"🎯 Minimum frames guarantee: {min_frames_to_process} (actual: {len(selected_frames)})")
             
@@ -1304,7 +1304,7 @@ class VideoAnalyzer:
         
         # ADVANCED OPTIMIZATION: Pre-compute frame similarity groups
         if self.parallel_processing and len(frame_paths) > 10:
-            logger.info("🚀 Using advanced parallel processing optimization")
+            logger.info("✓ Using advanced parallel processing optimization")
             # Group similar frames for batch processing
             frame_groups = self._group_similar_frames([cv2.imread(path) for path in frame_paths])
             self.frame_similarity_groups = {i: group for i, group in enumerate(frame_groups)}
@@ -1574,7 +1574,7 @@ class VideoAnalyzer:
                     
                     if result and len(result.strip()) > 0:
                         ocr_tasks_with_text += 1
-                        logger.info(f"✅ OCR found text in group {len([g for g in frame_groups if g[0] == representative_idx])}: '{result[:50]}{'...' if len(result) > 50 else ''}'")
+                        logger.info(f"✓ OCR found text in group {len([g for g in frame_groups if g[0] == representative_idx])}: '{result[:50]}{'...' if len(result) > 50 else ''}'")
                     else:
                         logger.debug(f"No text found in representative frame {representative_idx}")
                     
@@ -1593,7 +1593,7 @@ class VideoAnalyzer:
                             individual_result = self._extract_text_from_frame(frame_paths[frame_idx])
                             ocr_results[frame_idx] = individual_result
                             if individual_result and len(individual_result.strip()) > 0:
-                                logger.info(f"✅ Individual OCR recovered text for frame {frame_idx}: '{individual_result[:50]}{'...' if len(individual_result) > 50 else ''}'")
+                                logger.info(f"✓ Individual OCR recovered text for frame {frame_idx}: '{individual_result[:50]}{'...' if len(individual_result) > 50 else ''}'")
                         except Exception as e2:
                             logger.error(f"Individual OCR failed for frame {frame_idx}: {type(e2).__name__}: {e2}")
                             ocr_results[frame_idx] = ""
@@ -1636,7 +1636,7 @@ class VideoAnalyzer:
         
         parallel_time = time.time() - start_time
         self.stats['parallel_processing_time'] += parallel_time
-        logger.info(f"🚀 Parallel frame analysis completed in {parallel_time:.2f}s")
+        logger.info(f"✓ Parallel frame analysis completed in {parallel_time:.2f}s")
         
         return analyses
         
@@ -2718,7 +2718,7 @@ class VideoAnalyzer:
                 text_groups.append([text])
                 logger.debug(f"New text group created for: '{text}'")
         
-        logger.info(f"✅ Grouped {len(valid_texts)} texts into {len(text_groups)} similarity groups")
+        logger.info(f"✓ Grouped {len(valid_texts)} texts into {len(text_groups)} similarity groups")
         
         # Step 3: Select best text from each group
         deduplicated_texts = []
@@ -3026,14 +3026,14 @@ class VideoAnalyzer:
                                     
                                     if text and len(text) > 0 and confidence > 0.05:
                                         extracted_texts.append(text)
-                                        logger.debug(f"✅ Added text: '{text}'")
+                                        logger.debug(f"✓ Added text: '{text}'")
                             
                             # Fallback: check for other text fields
                             elif 'text' in result:
                                 text = str(result['text']).strip()
                                 if text and len(text) > 0:
                                     extracted_texts.append(text)
-                                    logger.debug(f"✅ Added text from 'text' field: '{text}'")
+                                    logger.debug(f"✓ Added text from 'text' field: '{text}'")
                         
                         elif isinstance(result, list):
                             # Old format: list of detections
@@ -3050,7 +3050,7 @@ class VideoAnalyzer:
                                             logger.debug(f"Old format text: '{text}' (confidence: {confidence:.2f})")
                                             if text and len(text) > 0 and confidence > 0.05:
                                                 extracted_texts.append(text)
-                                                logger.debug(f"✅ Added old format text: '{text}'")
+                                                logger.debug(f"✓ Added old format text: '{text}'")
                                 except Exception as parse_error:
                                     logger.warning(f"Failed to parse old format detection: {parse_error}")
                                     continue
@@ -3138,12 +3138,12 @@ class VideoAnalyzer:
                 else:
                     logger.debug(f"Image contrast OK: min={gray_img.min()}, max={gray_img.max()}")
                 
-                logger.debug(f"✅ Final grayscale image: shape={gray_img.shape}, dtype={gray_img.dtype}")
+                logger.debug(f"✓ Final grayscale image: shape={gray_img.shape}, dtype={gray_img.dtype}")
                 
                 # Step 5: Validate before saving - this is critical for EasyOCR
                 assert len(gray_img.shape) == 2, f"FATAL: Image shape {gray_img.shape} is not 2D for EasyOCR"
                 assert gray_img.shape[0] > 0 and gray_img.shape[1] > 0, f"FATAL: Invalid image dimensions {gray_img.shape}"
-                logger.debug("✅ Image validation passed - ready for EasyOCR")
+                logger.debug("✓ Image validation passed - ready for EasyOCR")
                 
                 # Create temporary grayscale file with validated 2D image
                 temp_gray_path = None
@@ -3154,7 +3154,7 @@ class VideoAnalyzer:
                     success = cv2.imwrite(temp_gray_path, gray_img)
                     if not success:
                         raise Exception(f"Failed to save grayscale image to {temp_gray_path}")
-                    logger.debug(f"✅ Grayscale image saved successfully: {temp_gray_path}")
+                    logger.debug(f"✓ Grayscale image saved successfully: {temp_gray_path}")
                     
                     # Verify the saved image by reading it back
                     test_img = cv2.imread(temp_gray_path, cv2.IMREAD_GRAYSCALE)
@@ -3176,10 +3176,10 @@ class VideoAnalyzer:
                         logger.error(f"🚨 CRITICAL: Image is STILL NOT 2D! Shape: {test_img.shape}")
                         logger.error("This will cause the EasyOCR unpacking error!")
                     else:
-                        logger.debug(f"✅ CONFIRMED: Image is 2D: {test_img.shape}")
+                        logger.debug(f"✓ CONFIRMED: Image is 2D: {test_img.shape}")
                 
                 ocr_frame_path = temp_gray_path
-                logger.debug(f"✅ Using validated 2D grayscale file for EasyOCR: {ocr_frame_path}")
+                logger.debug(f"✓ Using validated 2D grayscale file for EasyOCR: {ocr_frame_path}")
                 
                 try:
                     # Call EasyOCR with grayscale image and explicit parameters
@@ -3345,7 +3345,7 @@ class VideoAnalyzer:
                             text = str(text).strip() if text else ""
                             confidence = float(confidence) if isinstance(confidence, (int, float)) else 0.0
                                 
-                            if text and confidence > 0.1:  # Much lower threshold for better text capture
+                            if text and confidence > 0.0:  # Zero threshold to capture all possible text
                                 logger.debug(f"OCR text accepted: '{text}' (confidence: {confidence:.2f})")
                                 extracted_texts.append(text)
                             else:
@@ -3421,7 +3421,7 @@ class VideoAnalyzer:
                 logger.debug(f"After cleaning: '{cleaned_text}' (length: {len(cleaned_text) if cleaned_text else 0})")
                 
                 if cleaned_text:
-                    logger.info(f"✅ [{self.ocr_backend}] Extracted text: '{cleaned_text}'")
+                    logger.info(f"✓ [{self.ocr_backend}] Extracted text: '{cleaned_text}'")
                     
                     # SPEED OPTIMIZATION: Cache the result
                     if frame_hash:
@@ -3430,7 +3430,7 @@ class VideoAnalyzer:
                     
                     return cleaned_text
                 else:
-                    logger.debug(f"❌ [{self.ocr_backend}] Text cleaned to empty, original: '{final_text}'")
+                    logger.debug(f"✗ [{self.ocr_backend}] Text cleaned to empty, original: '{final_text}'")
             
             result_text = cleaned_text if 'cleaned_text' in locals() else ""
             
@@ -3645,7 +3645,7 @@ class VideoAnalyzer:
                     # Log evidence for debugging
                     if data["evidence"]:
                         evidence_str = ", ".join(data["evidence"][:3])  # First 3 pieces of evidence
-                        logger.info(f"✅ Category '{category}' selected with evidence: {evidence_str}")
+                        logger.info(f"✓ Category '{category}' selected with evidence: {evidence_str}")
             
             # Special fallback logic based on text content
             if best_category == "entertainment" and all_text:
@@ -3658,14 +3658,14 @@ class VideoAnalyzer:
                 
                 if religious_found or moral_found:
                     best_category = "motivation"
-                    logger.info(f"✅ Category changed to 'motivation' based on religious/moral content")
+                    logger.info(f"✓ Category changed to 'motivation' based on religious/moral content")
                     
                 # Check for social commentary/discussion
                 discussion_keywords = ["cakap", "kata", "sebab", "kenapa", "jangan", "kita", "korang"]
                 if any(keyword in all_text for keyword in discussion_keywords) and 'person' in detected_objects:
                     if best_category == "entertainment":  # Only change if still default
                         best_category = "people"
-                        logger.info(f"✅ Category changed to 'people' based on discussion content with person")
+                        logger.info(f"✓ Category changed to 'people' based on discussion content with person")
             
             logger.info(f"🎯 Final category: {best_category} (score: {best_score:.2f})")
             return best_category
@@ -3808,22 +3808,22 @@ class VideoAnalyzer:
             if self.ocr_backend == "paddleocr":
                 # Optimize PaddleOCR for subtitle text
                 if hasattr(self.ocr_reader, 'ocr'):
-                    logger.info("🔧 Optimizing PaddleOCR settings for video subtitles...")
+                    logger.info("✓ Optimizing PaddleOCR settings for video subtitles...")
                     # PaddleOCR settings are configured during initialization
-                    logger.info("✅ PaddleOCR optimized for video subtitle extraction")
+                    logger.info("✓ PaddleOCR optimized for video subtitle extraction")
                     
             elif self.ocr_backend == "easyocr":
                 # Optimize EasyOCR for subtitle text
                 if hasattr(self.ocr_reader, 'readtext'):
-                    logger.info("🔧 Optimizing EasyOCR settings for video subtitles...")
+                    logger.info("✓ Optimizing EasyOCR settings for video subtitles...")
                     # EasyOCR settings are configured during initialization
-                    logger.info("✅ EasyOCR optimized for video subtitle extraction")
+                    logger.info("✓ EasyOCR optimized for video subtitle extraction")
                     
             elif self.ocr_backend == "pytesseract":
                 # Optimize Pytesseract for subtitle text
-                logger.info("🔧 Optimizing Pytesseract settings for video subtitles...")
+                logger.info("✓ Optimizing Pytesseract settings for video subtitles...")
                 # Pytesseract settings are configured during initialization
-                logger.info("✅ Pytesseract optimized for video subtitle extraction")
+                logger.info("✓ Pytesseract optimized for video subtitle extraction")
                 
         except Exception as e:
             logger.warning(f"OCR optimization failed: {e}")

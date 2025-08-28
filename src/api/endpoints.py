@@ -21,7 +21,7 @@ from dotenv import load_dotenv
 sys.path.append(os.path.join(os.path.dirname(__file__), '../..'))
 
 from src.database import DatabaseConnection
-from src.analyzers import ImageAnalyzer, VideoAnalyzer
+from src.analyzers import ImageAnalyzer, VideoAnalyzer, AudioAnalyzer
 from src.utils.helpers import setup_logging, validate_file, format_file_size
 
 # Load environment variables
@@ -49,6 +49,7 @@ app.add_middleware(
 db_connection: Optional[DatabaseConnection] = None
 image_analyzer: Optional[ImageAnalyzer] = None
 video_analyzer: Optional[VideoAnalyzer] = None
+audio_analyzer: Optional[AudioAnalyzer] = None
 
 
 # Pydantic models
@@ -93,7 +94,7 @@ class StatsResponse(BaseModel):
 @app.on_event("startup")
 async def startup_event():
     """Initialize components on startup"""
-    global db_connection, image_analyzer, video_analyzer
+    global db_connection, image_analyzer, video_analyzer, audio_analyzer
     
     try:
         # Setup logging
@@ -107,6 +108,7 @@ async def startup_event():
         db_connection = DatabaseConnection()
         image_analyzer = ImageAnalyzer()
         video_analyzer = VideoAnalyzer()
+        audio_analyzer = AudioAnalyzer()
         
         logger.success("API components initialized successfully")
         
@@ -328,6 +330,97 @@ async def analyze_video(
         raise
     except Exception as e:
         logger.error(f"Video analysis failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
+
+
+# Audio analysis endpoint
+@app.post("/api/v1/analyze/audio", response_model=AnalysisResponse)
+async def analyze_audio(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    db: DatabaseConnection = Depends(get_db)
+):
+    """Analyze uploaded audio file for speech-to-text and audio classification"""
+    start_time = time.time()
+    
+    # Validate file type
+    allowed_extensions = ['.mp3', '.wav', '.m4a', '.flac', '.aac', '.ogg', '.wma', '.mp4']
+    file_extension = Path(file.filename).suffix.lower()
+    
+    if file_extension not in allowed_extensions:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file type. Allowed: {allowed_extensions}"
+        )
+    
+    # Check file size
+    max_size = int(os.getenv("MAX_UPLOAD_SIZE", 524288000))
+    if file.size and file.size > max_size:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File too large. Maximum size: {format_file_size(max_size)}"
+        )
+    
+    try:
+        # Save uploaded file temporarily
+        with tempfile.NamedTemporaryFile(delete=False, suffix=file_extension) as tmp_file:
+            content = await file.read()
+            tmp_file.write(content)
+            tmp_file_path = tmp_file.name
+        
+        # Analyze audio based on file type
+        # Pure audio files (.mp3, .wav, etc) vs video files with audio (.mp4)
+        pure_audio_extensions = ['.mp3', '.wav', '.m4a', '.flac', '.aac', '.ogg', '.wma']
+        video_extensions = ['.mp4']
+        
+        if file_extension in pure_audio_extensions:
+            # Use pure audio analysis for audio files
+            results = audio_analyzer.analyze_pure_audio(tmp_file_path)
+        elif file_extension in video_extensions:
+            # Use video-based audio analysis for video files
+            results = audio_analyzer.analyze_audio(tmp_file_path)
+        else:
+            # Fallback - try pure audio first
+            results = audio_analyzer.analyze_pure_audio(tmp_file_path)
+        
+        if "error" in results:
+            raise HTTPException(status_code=500, detail=results["error"])
+        
+        # Store results in database
+        content_id = db.insert_analysis_result(
+            file_name=file.filename,
+            file_type="audio",
+            file_path=tmp_file_path,
+            file_hash=results.get("file_hash", ""),
+            labels=results.get("labels", {}),
+            confidence_scores=results.get("confidence_scores", {}),
+            feature_vector=results.get("feature_vector", []),
+            metadata=results.get("metadata", {}),
+            processing_time=results.get("processing_time", 0.0)
+        )
+        
+        # Clean up temp file
+        background_tasks.add_task(cleanup_temp_file, tmp_file_path)
+        
+        processing_time = time.time() - start_time
+        
+        return AnalysisResponse(
+            success=True,
+            content_id=content_id,
+            labels=results.get("labels", {}),
+            confidence_scores=results.get("confidence_scores", {}),
+            category=results.get("audio_type", "unknown"),
+            processing_time=processing_time,
+            metadata=results.get("metadata", {}),
+            audio_analysis=results.get("content", {}),
+            extracted_texts=results.get("transcription", []) if isinstance(results.get("transcription"), list) else [results.get("transcription", "")] if results.get("transcription") else [],
+            message="Audio analysis completed successfully"
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Audio analysis failed: {e}")
         raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
 
 
@@ -574,6 +667,9 @@ async def process_batch_files(batch_id: int, file_paths: List[str], priority: in
             elif extension in ['.mp4', '.avi', '.mov', '.mkv', '.webm', '.flv']:
                 results = video_analyzer.analyze_video(file_path)
                 file_type = "video"
+            elif extension in ['.mp3', '.wav', '.m4a', '.flac', '.aac', '.ogg', '.wma']:
+                results = audio_analyzer.analyze_audio(file_path)
+                file_type = "audio"
             else:
                 continue
             

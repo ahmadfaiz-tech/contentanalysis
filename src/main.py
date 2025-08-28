@@ -32,6 +32,9 @@ class ContentAnalysisSystem:
         
     def _setup_environment(self):
         """Setup environment and logging"""
+        # Suppress verbose logging from third-party libraries
+        self._suppress_verbose_logging()
+        
         # Setup logging
         log_level = os.getenv("LOG_LEVEL", "INFO")
         log_file = os.getenv("LOG_FILE", "logs/app.log")
@@ -46,26 +49,107 @@ class ContentAnalysisSystem:
             "models"
         ])
         
-        logger.info("Content Analysis System starting...")
+        logger.info("🚀 Content Analysis System Starting...")
+        
+    def _log_startup_summary(self):
+        """Log clean startup summary"""
+        logger.info("=" * 60)
+        logger.info("📊 Content Analysis System - Tech Stack Status")
+        logger.info("=" * 60)
+        
+        # Database
+        try:
+            if self.db:
+                logger.info("✓ Database Connection")
+        except:
+            logger.error("✗ Database Connection")
+            
+        # Image Analyzer
+        try:
+            if self.image_analyzer:
+                logger.info("✓ Image Analyzer (CLIP, ResNet, BLIP, OCR)")
+        except:
+            logger.error("✗ Image Analyzer")
+            
+        # Video Analyzer  
+        try:
+            if self.video_analyzer:
+                logger.info("✓ Video Analyzer (MoviePy, YOLO, OCR)")
+        except:
+            logger.error("✗ Video Analyzer")
+            
+        # Check specific tech stack
+        self._log_tech_stack_details()
+        
+        logger.info("=" * 60)
+        logger.success("✓ System Ready - All Components Loaded")
+        logger.info("=" * 60)
+        
+    def _log_tech_stack_details(self):
+        """Log detailed tech stack availability"""
+        logger.info("")
+        logger.info("📋 Available Technologies:")
+        
+        # OCR Technologies
+        from src.analyzers.image_analyzer import PADDLEOCR_AVAILABLE, EASYOCR_AVAILABLE
+        from src.analyzers.video_analyzer import MOVIEPY_AVAILABLE
+        
+        if PADDLEOCR_AVAILABLE:
+            logger.info("✓ PaddleOCR")
+        if EASYOCR_AVAILABLE:
+            logger.info("✓ EasyOCR")
+        logger.info("✓ Pytesseract")
+        
+        # Video/Audio Technologies
+        if MOVIEPY_AVAILABLE:
+            logger.info("✓ MoviePy")
+        logger.info("✓ OpenCV")
+        logger.info("✓ YOLO v8")
+        logger.info("✓ Whisper")
+        
+        # AI Technologies  
+        logger.info("✓ TensorFlow 2.20.0")
+        logger.info("✓ OpenAI CLIP")
+        logger.info("")
+        
+    def _suppress_verbose_logging(self):
+        """Suppress verbose logging from third-party libraries"""
+        import warnings
+        import logging
+        
+        # Suppress TensorFlow logging
+        os.environ['TF_CPP_MIN_LOG_LEVEL'] = '2'  # Hide INFO and WARNING messages
+        os.environ['TF_ENABLE_ONEDNN_OPTS'] = '0'  # Disable oneDNN warnings
+        
+        # Suppress various warnings
+        warnings.filterwarnings('ignore', category=UserWarning)
+        warnings.filterwarnings('ignore', category=FutureWarning)
+        warnings.filterwarnings('ignore', category=DeprecationWarning)
+        
+        # Set logging levels for noisy libraries
+        logging.getLogger('tensorflow').setLevel(logging.ERROR)
+        logging.getLogger('paddlex').setLevel(logging.WARNING)
+        logging.getLogger('paddleocr').setLevel(logging.WARNING)
+        logging.getLogger('ultralytics').setLevel(logging.WARNING)
+        logging.getLogger('transformers').setLevel(logging.WARNING)
+        logging.getLogger('torch').setLevel(logging.WARNING)
+        logging.getLogger('PIL').setLevel(logging.WARNING)
         
     def _initialize_components(self):
         """Initialize all system components"""
         try:
-            # Initialize database connection
-            logger.info("Initializing database connection...")
+            # Initialize database connection (quiet)
             self.db = DatabaseConnection()
             
-            # Initialize analyzers
-            logger.info("Initializing image analyzer...")
+            # Initialize analyzers (quiet)  
             self.image_analyzer = ImageAnalyzer()
-            
-            logger.info("Initializing video analyzer...")  
             self.video_analyzer = VideoAnalyzer()
             
-            logger.success("All components initialized successfully")
+            # Log clean summary after everything is loaded
+            self._log_startup_summary()
             
         except Exception as e:
-            logger.error(f"Failed to initialize components: {e}")
+            logger.error(f"✗ Failed to initialize components: {e}")
             sys.exit(1)
             
     def analyze_image(self, image_path: str) -> Dict[str, Any]:

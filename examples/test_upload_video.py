@@ -189,6 +189,9 @@ def smart_upload_with_duplicate_check(file_path: str, file_type: str, check_dupl
     # Proceed with direct upload (constraint bypassed dengan unique filenames)
     if file_type == "video":
         return upload_video_direct(file_path)
+    elif file_type == "audio":
+        # Use video endpoint for audio processing
+        return upload_audio_direct(file_path)
     else:
         return upload_image_direct(file_path)
 
@@ -215,6 +218,23 @@ def upload_image(image_path: str) -> Dict[str, Any]:
         Response dari API atau existing analysis data
     """
     return smart_upload_with_duplicate_check(image_path, "image")
+
+def upload_audio(audio_path: str) -> Dict[str, Any]:
+    """
+    Upload audio file for analysis (speech-to-text, music classification)
+    Uses dedicated audio endpoint
+    
+    Parameters:
+        audio_path: Path ke audio file
+        
+    Returns:
+        Response dari API dengan audio analysis data
+    """
+    print(f"\n🎵 Processing audio file: {audio_path}")
+    print(f"   Type: Audio (speech/music detection + transcription)")
+    
+    # Use dedicated audio endpoint
+    return smart_upload_with_duplicate_check(audio_path, "audio")
 
 def upload_video_direct(video_path: str) -> Dict[str, Any]:
     """
@@ -371,6 +391,131 @@ def explain_response(response: Dict[str, Any]):
         if 'themes' in summary and summary['themes']:
             themes_text = ", ".join(summary['themes'])
             print(f"   🎯 Themes: {themes_text}")
+    
+    # Audio Analysis Results (for audio files or videos with audio)
+    if response.get('is_audio_file') or response.get('audio_analysis'):
+        print(f"\n9️⃣  audio_analysis:")
+        print("   🎵 Audio Content Detected")
+        
+        # Check for audio type (speech vs music)
+        audio_data = response.get('audio_analysis', {})
+        if not audio_data and 'metadata' in response:
+            # Sometimes audio info is in metadata
+            audio_data = response.get('metadata', {})
+        
+        # Audio type classification
+        if audio_data.get('audio_type'):
+            audio_type = audio_data.get('audio_type', 'unknown')
+            confidence = audio_data.get('audio_confidence', 0.0)
+            print(f"   🎯 Audio Type: {audio_type} (confidence: {confidence:.2%})")
+        
+        # Speech transcription (if available)
+        if audio_data.get('transcript') or audio_data.get('speech_text'):
+            transcript = audio_data.get('transcript') or audio_data.get('speech_text', '')
+            if transcript:
+                print(f"\n   📝 Speech Transcript:")
+                # Split long transcripts into readable lines
+                words = transcript.split()
+                lines = []
+                current_line = []
+                for word in words:
+                    current_line.append(word)
+                    if len(' '.join(current_line)) > 60:
+                        lines.append(' '.join(current_line))
+                        current_line = []
+                if current_line:
+                    lines.append(' '.join(current_line))
+                
+                for line in lines[:10]:  # Show first 10 lines
+                    print(f"      {line}")
+                if len(lines) > 10:
+                    print(f"      ... ({len(lines) - 10} more lines)")
+        
+        # Music metadata (if detected as music)
+        if audio_data.get('audio_type') == 'music':
+            if audio_data.get('tempo'):
+                print(f"   🎼 Tempo: {audio_data.get('tempo')} BPM")
+            if audio_data.get('key'):
+                print(f"   🎹 Key: {audio_data.get('key')}")
+    
+    # Extracted texts (from video OCR)
+    extracted_texts = response.get('extracted_texts', [])
+    if extracted_texts:
+        print(f"\n🔟 extracted_texts: {len(extracted_texts)} text regions")
+        print("   📋 Text extracted from video frames (OCR):")
+        for i, text in enumerate(extracted_texts[:5], 1):
+            print(f"      {i}. {text}")
+        if len(extracted_texts) > 5:
+            print(f"      ... ({len(extracted_texts) - 5} more texts)")
+
+def upload_audio_direct(audio_path: str) -> Dict[str, Any]:
+    """
+    Upload audio file to API untuk analysis (using dedicated audio endpoint)
+    
+    Parameters:
+        audio_path: Path ke audio file
+        
+    Returns:
+        Response dari API dengan audio transcription dan classification
+    """
+    print(f"\n🎵 Sedang upload audio: {audio_path}")
+    print(f"   Saiz file: {os.path.getsize(audio_path) / (1024*1024):.2f} MB")
+    print(f"   📝 Audio akan dianalisis untuk:")
+    print(f"      • Speech transcription (jika ada percakapan)")
+    print(f"      • Music/speech classification")
+    print(f"      • Audio features extraction")
+    
+    # Use dedicated audio endpoint
+    with open(audio_path, 'rb') as f:
+        # Determine MIME type based on extension
+        ext = Path(audio_path).suffix.lower()
+        mime_types = {
+            '.mp3': 'audio/mpeg',
+            '.wav': 'audio/wav',
+            '.m4a': 'audio/mp4',
+            '.mp4': 'video/mp4',  # MP4 container can be audio-only
+            '.flac': 'audio/flac',
+            '.aac': 'audio/aac',
+            '.ogg': 'audio/ogg',
+            '.wma': 'audio/x-ms-wma'
+        }
+        mime_type = mime_types.get(ext, 'audio/mpeg')
+        
+        files = {'file': (Path(audio_path).name, f, mime_type)}
+        
+        # Start timer
+        start_time = time.time()
+        
+        try:
+            # Send to dedicated audio endpoint
+            print("   ⏳ Sedang upload dan analyze audio...")
+            audio_endpoint = API_ENDPOINT.replace('/video', '/audio')
+            response = requests.post(audio_endpoint, files=files)
+            
+            # Calculate processing time
+            processing_time = time.time() - start_time
+            print(f"   ⏱️  Masa processing: {processing_time:.2f} saat")
+            
+            # Check response status
+            if response.status_code == 200:
+                print("   ✅ Upload dan audio analysis BERJAYA!")
+                result = response.json()
+                
+                # Add audio flag for better display
+                result['is_audio_file'] = True
+                return result
+            else:
+                print(f"   ❌ ERROR: Status code {response.status_code}")
+                print(f"   Message: {response.text}")
+                return {"error": response.text}
+                
+        except requests.exceptions.ConnectionError:
+            print("   ❌ ERROR: Tak dapat connect ke server")
+            print("   📌 Pastikan server dah running (start_server.bat)")
+            return {"error": "Connection failed"}
+        except Exception as e:
+            print(f"   ❌ ERROR: {str(e)}")
+            return {"error": str(e)}
 
 def upload_image_direct(image_path: str) -> Dict[str, Any]:
     """
@@ -469,7 +614,7 @@ def interactive_file_selector():
     Interactive file selector dengan arrow key navigation
     Returns: selected file path atau None kalau cancel
     """
-    # Scan both images and videos folders
+    # Scan images, videos, and audio folders
     base_samples_dir = Path(__file__).parent.parent / "tests" / "samples"
     
     files = []
@@ -486,11 +631,26 @@ def interactive_file_selector():
         for ext in ['.mp4', '.avi', '.mov', '.mkv', '.webm', '.flv']:
             files.extend([(f, 'video') for f in videos_dir.glob(f"*{ext}")])
     
+    # Scan audio folder
+    audio_dir = base_samples_dir / "audio"
+    if audio_dir.exists():
+        # Include various audio formats
+        for ext in ['.mp3', '.wav', '.m4a', '.flac', '.aac', '.ogg', '.wma', '.mp4']:
+            audio_files = list(audio_dir.glob(f"*{ext}"))
+            # Check if .mp4 files are audio-only (for speech extracts)
+            for f in audio_files:
+                if f.suffix.lower() == '.mp4':
+                    # MP4 could be video or audio - mark as audio for now
+                    files.append((f, 'audio'))
+                else:
+                    files.append((f, 'audio'))
+    
     if not files:
         print(f"\n❌ Tiada files dalam samples folder!")
         print(f"📌 Sila letakkan files dalam:")
         print(f"   📸 Images: {images_dir}")
         print(f"   🎬 Videos: {videos_dir}")
+        print(f"   🎵 Audio: {audio_dir}")
         return None
     
     # Sort files by name
@@ -526,7 +686,12 @@ def interactive_file_selector():
                 date_str = "Unknown"
             
             # Icon dan selection indicator
-            icon = "🎬" if file_type == 'video' else "📸"
+            if file_type == 'video':
+                icon = "🎬"
+            elif file_type == 'audio':
+                icon = "🎵"
+            else:
+                icon = "📸"
             prefix = "►" if i == current_index else " "
             suffix = " ◄ SELECTED" if i == current_index else ""
             
@@ -625,11 +790,26 @@ def main():
     file_path = selected_file
     
     # Step 3: Upload dan analyze file
-    file_type = "video" if file_path.lower().endswith(('.mp4', '.avi', '.mov', '.mkv', '.webm')) else "image"
+    # Determine file type based on extension
+    file_ext = file_path.lower()
+    if file_ext.endswith(('.mp4', '.avi', '.mov', '.mkv', '.webm', '.flv')):
+        # Check if MP4 is from audio folder
+        if '/audio/' in file_path.replace('\\', '/') and file_ext.endswith('.mp4'):
+            file_type = "audio"  # MP4 from audio folder is treated as audio
+        else:
+            file_type = "video"
+    elif file_ext.endswith(('.mp3', '.wav', '.m4a', '.flac', '.aac', '.ogg', '.wma')):
+        file_type = "audio"
+    else:
+        file_type = "image"
+    
     print_header(f"🔄 UPLOADING & ANALYZING {file_type.upper()}")
     
     if file_type == "video":
         response = upload_video(file_path)
+    elif file_type == "audio":
+        # Use video endpoint for audio files (video analyzer handles audio extraction)
+        response = upload_audio(file_path)
     else:
         response = upload_image(file_path)
     
@@ -653,6 +833,16 @@ def main():
         print(f"   • Content ID: {response['content_id']}")
         print(f"   • Category: {response.get('category', 'unknown')}")
         print(f"   • Processing Time: {response.get('processing_time', 0):.2f}s")
+        
+        # Audio-specific summary
+        if file_type == "audio" or response.get('is_audio_file'):
+            audio_data = response.get('audio_analysis', {}) or response.get('metadata', {})
+            if audio_data.get('audio_type'):
+                print(f"   • Audio Type: {audio_data.get('audio_type')}")
+            if audio_data.get('transcript') or audio_data.get('speech_text'):
+                transcript = audio_data.get('transcript') or audio_data.get('speech_text', '')
+                if transcript:
+                    print(f"   • Transcript: {len(transcript)} characters")
     
     print("\n💡 Next steps:")
     print("   1. Run script lagi untuk pilih file lain")

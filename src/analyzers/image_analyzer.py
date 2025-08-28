@@ -89,7 +89,7 @@ logger.info("Image OCR backends available:")
 if PADDLEOCR_AVAILABLE:
     logger.info("  ✓ PaddleOCR")
 else:
-    logger.error("  ❌ PaddleOCR - NOT AVAILABLE")
+    logger.error("  ✗ PaddleOCR - NOT AVAILABLE")
 if EASYOCR_AVAILABLE:
     logger.info("  ✓ EasyOCR")
 else:
@@ -97,7 +97,7 @@ else:
 if PYTESSERACT_AVAILABLE:
     logger.info("  ✓ Pytesseract")
 else:
-    logger.error("  ❌ Pytesseract - NOT AVAILABLE")
+    logger.error("  ✗ Pytesseract - NOT AVAILABLE")
     
 if OCR_BACKEND:
     logger.info(f"Default image OCR backend selected: {OCR_BACKEND}")
@@ -236,7 +236,7 @@ class ImageAnalyzer:
                 if self.fallback_ocr_backends:
                     logger.info(f"Fallback OCR backends available for images: {self.fallback_ocr_backends}")
             else:
-                logger.warning("❌ No OCR backend could be initialized for images - text extraction disabled!")
+                logger.warning("✗ No OCR backend could be initialized for images - text extraction disabled!")
                 
             logger.success("All models loaded successfully")
             
@@ -656,7 +656,7 @@ class ImageAnalyzer:
                 if gray_img.dtype != np.uint8:
                     gray_img = gray_img.astype(np.uint8)
                 
-                logger.debug(f"✅ Final grayscale image for EasyOCR: shape={gray_img.shape}, dtype={gray_img.dtype}")
+                logger.debug(f"✓ Final grayscale image for EasyOCR: shape={gray_img.shape}, dtype={gray_img.dtype}")
                 
                 try:
                     # Use same progressive fallback as video analyzer
