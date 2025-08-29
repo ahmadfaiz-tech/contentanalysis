@@ -21,6 +21,15 @@ from PIL import Image
 from loguru import logger
 import imageio
 
+# Optional Ollama import for AI summarization
+try:
+    import ollama
+    OLLAMA_AVAILABLE = True
+    logger.info("Ollama client loaded successfully")
+except ImportError:
+    OLLAMA_AVAILABLE = False
+    logger.warning("Ollama not available - AI summarization will be disabled")
+
 # Optional moviepy import
 try:
     from moviepy import VideoFileClip
@@ -199,6 +208,9 @@ class VideoAnalyzer:
         except Exception as e:
             logger.warning(f"AudioAnalyzer initialization failed: {e}. Audio analysis will be limited")
             self.audio_analyzer = None
+        
+        # Check Ollama availability for AI summarization
+        self._check_ollama_availability()
         
     def __del__(self):
         """Cleanup temporary directory on deletion"""
@@ -605,7 +617,6 @@ class VideoAnalyzer:
                                 'use_angle_cls': False,         # Disable angle classification for speed
                                 'lang': 'en',                   # English language
                                 'use_gpu': True,                # Enable GPU if available
-                                'show_log': False,              # Reduce logging overhead
                                 'enable_mkldnn': True,          # Enable Intel MKL-DNN optimization
                                 'cpu_threads': 2,               # Reduced per-instance threads for pool
                                 'det_db_thresh': 0.2,           # Even lower threshold for faster detection
@@ -879,12 +890,20 @@ class VideoAnalyzer:
         temporal_features = self._extract_temporal_features(frame_analyses)
         
         logger.info("📋 [85%] Generating video summaries...")
-        # Generate video summary
-        summary = self._generate_video_summary(frame_analyses, scenes, metadata)
         
-        # Generate Malay summary
-        dominant_labels = self._get_dominant_labels(frame_analyses)
-        malay_summary = self._generate_video_malay_summary(frame_analyses, extracted_texts, category, dominant_labels, metadata)
+        # Try AI-powered summary first, with fallback to basic summary
+        ai_summary_result = self._generate_ai_summary(frame_analyses, audio_analysis, extracted_texts, metadata, category)
+        
+        if ai_summary_result and ai_summary_result.get('success'):
+            logger.info("🤖 Using AI-powered summary")
+            summary = self._generate_video_summary(frame_analyses, scenes, metadata)  # Keep for compatibility
+            malay_summary = ai_summary_result.get('ai_summary', '')
+        else:
+            logger.info("📝 Using basic summary (AI not available)")
+            # Fallback to existing basic summary
+            summary = self._generate_video_summary(frame_analyses, scenes, metadata)
+            dominant_labels = self._get_dominant_labels(frame_analyses)
+            malay_summary = self._generate_video_malay_summary(frame_analyses, extracted_texts, category, dominant_labels, metadata)
         
         logger.info("🧮 [90%] Extracting feature vectors...")
         # Calculate feature vector for similarity
@@ -3660,7 +3679,7 @@ class VideoAnalyzer:
                                 fallback_reader = self.paddleocr_fallback_reader
                             else:
                                 from paddleocr import PaddleOCR
-                                fallback_reader = PaddleOCR(use_angle_cls=False, lang='en', show_log=False)
+                                fallback_reader = PaddleOCR(use_angle_cls=False, lang='en')
                                 self.paddleocr_fallback_reader = fallback_reader
                             results = fallback_reader.ocr(frame_path, cls=False)
                             if results and len(results) > 0:
@@ -4119,6 +4138,201 @@ class VideoAnalyzer:
         except Exception as e:
             logger.error(f"Frame preprocessing failed: {e}")
             return None
+
+    def _generate_ai_summary(self, frame_analyses: List[dict], audio_analysis: Dict[str, Any], 
+                           extracted_texts: List[str], metadata: Dict[str, Any], category: str) -> Optional[Dict[str, Any]]:
+        """
+        Generate intelligent AI-powered summary using Ollama
+        
+        Args:
+            frame_analyses: Visual analysis results
+            audio_analysis: Audio analysis with transcripts
+            extracted_texts: OCR texts from video frames  
+            metadata: Video metadata
+            category: Video category
+            
+        Returns:
+            Dictionary with AI summary or None if failed
+        """
+        
+        if not OLLAMA_AVAILABLE:
+            logger.debug("Ollama not available for AI summarization")
+            return None
+        
+        ollama_config = self.config.get('ollama', {})
+        if not ollama_config.get('enabled', True):
+            logger.debug("Ollama disabled in configuration")
+            return None
+        
+        try:
+            logger.info("🤖 Starting AI-powered video summarization...")
+            
+            # Extract audio transcript
+            audio_transcript = ""
+            if audio_analysis and audio_analysis.get('content'):
+                content = audio_analysis['content']
+                # Check for direct transcript (speech)
+                audio_transcript = content.get('transcript', '')
+                
+                # Check for speech fallback (music with speech)
+                if not audio_transcript and content.get('speech_fallback'):
+                    audio_transcript = content['speech_fallback'].get('transcript', '')
+            
+            # Get dominant objects/labels
+            dominant_labels = self._get_dominant_labels(frame_analyses)
+            objects_detected = list(dominant_labels.keys())[:5] if dominant_labels else []
+            
+            # Build comprehensive prompt
+            prompt = self._build_ai_analysis_prompt(
+                objects_detected=objects_detected,
+                audio_transcript=audio_transcript,
+                ocr_texts=extracted_texts[:20],  # Limit OCR texts
+                duration=metadata.get('duration', 0),
+                category=category
+            )
+            
+            # Generate AI response
+            model_name = ollama_config.get('model', 'llama3.1:8b')
+            temperature = ollama_config.get('temperature', 0.3)
+            max_tokens = ollama_config.get('max_tokens', 500)
+            timeout = ollama_config.get('timeout', 30)
+            
+            logger.debug(f"Using Ollama model: {model_name}")
+            
+            start_time = time.time()
+            
+            response = ollama.generate(
+                model=model_name,
+                prompt=prompt,
+                options={
+                    "temperature": temperature,
+                    "top_p": 0.9,
+                    "num_predict": max_tokens,
+                    "stop": ["###", "---", "END_ANALYSIS"]
+                }
+            )
+            
+            processing_time = time.time() - start_time
+            
+            if not response or not response.get('response'):
+                logger.warning("Ollama returned empty response")
+                return None
+            
+            ai_summary = response['response'].strip()
+            
+            logger.success(f"✓ AI summary generated in {processing_time:.2f}s")
+            logger.info(f"📝 AI Summary preview: {ai_summary[:100]}...")
+            
+            return {
+                "success": True,
+                "ai_summary": ai_summary,
+                "model_used": model_name,
+                "processing_time": processing_time
+            }
+            
+        except Exception as e:
+            logger.error(f"AI summarization failed: {e}")
+            return None
+    
+    def _build_ai_analysis_prompt(self, objects_detected: List[str], audio_transcript: str, 
+                                ocr_texts: List[str], duration: float, category: str) -> str:
+        """Build comprehensive prompt for AI analysis"""
+        
+        # Build objects summary
+        objects_summary = "Tidak ada objek dikesan"
+        if objects_detected:
+            objects_summary = ", ".join(objects_detected[:5])
+        
+        # Build OCR text summary  
+        ocr_summary = "Tidak ada teks dikesan"
+        if ocr_texts:
+            # Clean and join OCR texts
+            clean_texts = [text.strip() for text in ocr_texts if text.strip()]
+            ocr_summary = " | ".join(clean_texts[:10])
+        
+        # Build audio summary
+        audio_summary = "Tiada audio atau transkrip"
+        if audio_transcript:
+            # Limit audio transcript length
+            audio_summary = audio_transcript[:800] + "..." if len(audio_transcript) > 800 else audio_transcript
+        
+        prompt = f"""Analisis video secara komprehensif berdasarkan data berikut:
+
+MAKLUMAT VIDEO:
+- Kategori: {category}
+- Durasi: {duration:.1f} saat
+
+OBJEK & VISUAL YANG DIKESAN:
+{objects_summary}
+
+TEKS DARI VIDEO (OCR):
+{ocr_summary}
+
+TRANSKRIP AUDIO/PERCAKAPAN:
+{audio_summary}
+
+TUGASAN:
+Berikan analisis video yang menyeluruh dan menarik dalam Bahasa Melayu. Fokus kepada:
+
+1. SIAPA yang terlibat (watak/orang)
+2. APA yang berlaku (aktiviti/tindakan)
+3. ISI KANDUNGAN (apa yang dibincangkan/ditunjukkan)
+4. TUJUAN (mesej atau niat video)
+5. KONTEKS (situasi/setting)
+
+Berikan ringkasan dalam 3-4 ayat yang padat dan informatif. Pastikan analisis tepat berdasarkan semua data yang diberikan.
+
+RINGKASAN:"""
+
+        return prompt
+
+    def _check_ollama_availability(self):
+        """Check Ollama availability and log status during initialization"""
+        if not OLLAMA_AVAILABLE:
+            logger.warning("✗ Ollama AI (package not installed - run: pip install ollama)")
+            return
+        
+        try:
+            # Test Ollama server connection
+            models_response = ollama.list()
+            available_models = [model.model for model in models_response.models]
+            
+            if available_models:
+                # Get configured model or first available
+                configured_model = self.config.get('ollama', {}).get('model', 'llama3.1:8b')
+                
+                if configured_model in available_models:
+                    # Test the configured model
+                    try:
+                        test_response = ollama.generate(
+                            model=configured_model,
+                            prompt="Test",
+                            options={"num_predict": 5}
+                        )
+                        
+                        if test_response and test_response.get('response'):
+                            logger.info(f"✓ Ollama AI ({configured_model} available for intelligent summaries)")
+                        else:
+                            logger.warning(f"⚠️ Ollama AI ({configured_model} loaded but test failed)")
+                            
+                    except Exception as e:
+                        logger.warning(f"⚠️ Ollama AI ({configured_model} model error: {str(e)[:50]}...)")
+                        
+                else:
+                    # Configured model not available, show available ones
+                    available_str = ", ".join(available_models[:3])
+                    if configured_model not in available_models:
+                        logger.warning(f"⚠️ Ollama AI ({configured_model} not found - available: {available_str})")
+                    
+            else:
+                logger.warning("⚠️ Ollama AI (server running, no models - run setup_ollama_models.bat)")
+                
+        except Exception as e:
+            error_msg = str(e)
+            if "Connection refused" in error_msg or "connect" in error_msg.lower():
+                logger.warning("✗ Ollama AI (server not running - start Ollama application)")
+            else:
+                logger.warning(f"✗ Ollama AI (connection failed: {str(e)[:50]}...)")
 
 
 if __name__ == "__main__":

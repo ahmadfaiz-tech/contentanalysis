@@ -85,6 +85,9 @@ class ContentAnalysisSystem:
         logger.success("✓ System Ready - All Components Loaded")
         logger.info("=" * 60)
         
+        # Add helpful setup instructions if needed
+        self._log_setup_instructions()
+        
     def _log_tech_stack_details(self):
         """Log detailed tech stack availability"""
         logger.info("")
@@ -92,7 +95,7 @@ class ContentAnalysisSystem:
         
         # OCR Technologies
         from src.analyzers.image_analyzer import PADDLEOCR_AVAILABLE, EASYOCR_AVAILABLE
-        from src.analyzers.video_analyzer import MOVIEPY_AVAILABLE
+        from src.analyzers.video_analyzer import MOVIEPY_AVAILABLE, OLLAMA_AVAILABLE
         
         if PADDLEOCR_AVAILABLE:
             logger.info("✓ PaddleOCR")
@@ -110,7 +113,80 @@ class ContentAnalysisSystem:
         # AI Technologies  
         logger.info("✓ TensorFlow 2.20.0")
         logger.info("✓ OpenAI CLIP")
+        
+        # Ollama AI Status with detailed check
+        self._log_ollama_status()
+        
         logger.info("")
+    
+    def _log_ollama_status(self):
+        """Log detailed Ollama AI availability status"""
+        from src.analyzers.video_analyzer import OLLAMA_AVAILABLE
+        if not OLLAMA_AVAILABLE:
+            logger.info("✗ Ollama AI (not installed)")
+            return
+        
+        try:
+            import ollama
+            # Quick test without timeout to avoid startup delays
+            models_response = ollama.list()
+            available_models = [model.model for model in models_response.models]
+            
+            if available_models:
+                # Show first available model for summary
+                primary_model = available_models[0]
+                logger.info(f"✓ Ollama AI ({primary_model})")
+                
+                # Show all models if multiple available
+                if len(available_models) > 1:
+                    other_models = ", ".join(available_models[1:3])  # Show max 2 more
+                    more_count = len(available_models) - 3
+                    if more_count > 0:
+                        logger.info(f"   + {other_models} (+{more_count} more)")
+                    else:
+                        logger.info(f"   + {other_models}")
+                        
+            else:
+                logger.info("⚠️ Ollama AI (no models available)")
+                
+        except Exception as e:
+            error_msg = str(e)
+            if "Connection refused" in error_msg or "connect" in error_msg.lower():
+                logger.info("✗ Ollama AI (server not running)")
+            else:
+                logger.info("✗ Ollama AI (connection failed)")
+    
+    def _log_setup_instructions(self):
+        """Show helpful setup instructions for missing components"""
+        try:
+            from src.analyzers.video_analyzer import OLLAMA_AVAILABLE
+            if not OLLAMA_AVAILABLE:
+                return
+        except ImportError:
+            return
+        
+        try:
+            import ollama
+            models_response = ollama.list()
+            available_models = [model.model for model in models_response.models]
+            
+            # Show setup instructions if Ollama needs setup
+            if not available_models:
+                logger.info("")
+                logger.info("🤖 AI VIDEO SUMMARIZATION SETUP:")
+                logger.info("   Run: setup_ollama_models.bat to download AI models")
+                logger.info("   This enables intelligent video summaries in Bahasa Melayu")
+                logger.info("")
+                
+        except Exception as e:
+            error_msg = str(e)
+            if "Connection refused" in error_msg or "connect" in error_msg.lower():
+                logger.info("")
+                logger.info("🤖 AI VIDEO SUMMARIZATION SETUP:")
+                logger.info("   1. Start Ollama application")
+                logger.info("   2. Run: setup_ollama_models.bat")
+                logger.info("   This enables intelligent video summaries")
+                logger.info("")
         
     def _suppress_verbose_logging(self):
         """Suppress verbose logging from third-party libraries"""
