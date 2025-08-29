@@ -23,7 +23,7 @@ import imageio
 
 # Optional moviepy import
 try:
-    from moviepy.editor import VideoFileClip
+    from moviepy import VideoFileClip
     from moviepy.video.fx import resize
     MOVIEPY_AVAILABLE = True
     logger.info("MoviePy loaded successfully")
@@ -158,8 +158,13 @@ class VideoAnalyzer:
         self.frame_cache = {}  # Cache for frame analysis results
         self.text_cache = {}   # Cache for OCR results by image hash
         self.similarity_cache = {}  # Cache for frame similarity scores
+        self.preprocessing_cache = {}  # Cache for preprocessed frames
         self.cache_lock = Lock()  # Thread-safe cache access
-        self.ocr_lock = Lock()  # Thread-safe OCR operations
+        
+        # OCR Performance Optimization: Instance pool instead of single instance with lock
+        self.ocr_pool = []  # Pool of OCR instances
+        self.ocr_pool_lock = Lock()  # Lock for pool management
+        self.max_ocr_instances = 4  # Maximum OCR instances in pool
         
         # Advanced performance optimization
         self.ocr_batch_cache = {}  # Batch OCR results cache
@@ -216,6 +221,105 @@ class VideoAnalyzer:
             device = "cpu"
             logger.info("Using CPU for inference")
         return device
+    
+    def _get_ocr_instance(self):
+        """Get an OCR instance from the pool, creating new ones if needed"""
+        with self.ocr_pool_lock:
+            if self.ocr_pool:
+                instance = self.ocr_pool.pop()
+                logger.debug(f"⚡ OCR instance acquired from pool ({len(self.ocr_pool)} remaining)")
+                return instance
+            else:
+                # Create new instance if pool is empty and under limit
+                current_instances = self.max_ocr_instances - len(self.ocr_pool) - 1  # -1 for main instance
+                if current_instances < self.max_ocr_instances:
+                    try:
+                        if hasattr(self, 'ocr_config'):
+                            from paddleocr import PaddleOCR
+                            logger.debug(f"🔧 Creating additional PaddleOCR instance ({current_instances + 1}/{self.max_ocr_instances})")
+                            return PaddleOCR(**self.ocr_config)
+                    except Exception as e:
+                        logger.error(f"Failed to create additional OCR instance: {e}")
+                
+                # Fallback to main instance (will have contention but works)
+                logger.debug("⚠️ Using main OCR instance (potential contention)")
+                return self.ocr_reader
+    
+    def _return_ocr_instance(self, ocr_instance):
+        """Return an OCR instance to the pool"""
+        if ocr_instance and ocr_instance != self.ocr_reader:  # Don't return the main instance
+            with self.ocr_pool_lock:
+                if len(self.ocr_pool) < self.max_ocr_instances:
+                    self.ocr_pool.append(ocr_instance)
+                    logger.debug(f"🔄 OCR instance returned to pool ({len(self.ocr_pool)} in pool)")
+    
+    def _batch_ocr_processing(self, frame_paths_batch, ocr_instance):
+        """Process multiple similar frames with batch OCR for efficiency"""
+        try:
+            if len(frame_paths_batch) == 1:
+                # Single frame - use regular processing
+                return [ocr_instance.ocr(frame_paths_batch[0])]
+            
+            # For multiple frames, process them in sequence with the same OCR instance
+            # This reduces OCR initialization overhead
+            results = []
+            for frame_path in frame_paths_batch:
+                try:
+                    result = ocr_instance.ocr(frame_path)
+                    results.append(result)
+                except Exception as e:
+                    logger.debug(f"Batch OCR failed for {frame_path}: {e}")
+                    results.append(None)
+                    
+            logger.debug(f"📦 Batch OCR processed {len(frame_paths_batch)} frames")
+            return results
+            
+        except Exception as e:
+            logger.error(f"Batch OCR processing failed: {e}")
+            # Fallback to single frame processing
+            return [None] * len(frame_paths_batch)
+    
+    def _fast_text_detection(self, frame_path: str) -> bool:
+        """Fast text detection using simple edge analysis"""
+        try:
+            import cv2
+            import numpy as np
+            
+            # Read and resize image for fast processing
+            img = cv2.imread(frame_path)
+            if img is None:
+                return False
+                
+            # Resize to small size for speed (maintain aspect ratio)
+            height, width = img.shape[:2]
+            if height > 200:
+                scale = 200 / height
+                new_width = int(width * scale)
+                img = cv2.resize(img, (new_width, 200))
+            
+            # Focus on bottom 40% (subtitle region)
+            subtitle_region = img[int(img.shape[0] * 0.6):, :]
+            
+            # Convert to grayscale
+            gray = cv2.cvtColor(subtitle_region, cv2.COLOR_BGR2GRAY)
+            
+            # Apply simple edge detection
+            edges = cv2.Canny(gray, 50, 150)
+            
+            # Count edge pixels
+            edge_pixels = np.sum(edges > 0)
+            total_pixels = edges.shape[0] * edges.shape[1]
+            edge_ratio = edge_pixels / total_pixels
+            
+            # Simple heuristic: if edge density > threshold, likely contains text
+            text_likely = edge_ratio > 0.02  # Adjust threshold as needed
+            logger.debug(f"🔍 Fast text detection: edge_ratio={edge_ratio:.4f}, text_likely={text_likely}")
+            
+            return text_likely
+            
+        except Exception as e:
+            logger.debug(f"Fast text detection failed: {e}")
+            return True  # If detection fails, assume text might be present
     
     def _preload_models_in_memory(self):
         """Pre-load models in memory untuk performance optimization"""
@@ -290,9 +394,12 @@ class VideoAnalyzer:
             
             # Test OCR with direct PaddleOCR call
             try:
-                # Test direct PaddleOCR call first
-                with self.ocr_lock:
-                    direct_result = self.ocr_reader.ocr(test_image_path, cls=True)
+                # Test direct PaddleOCR call first using pool
+                test_ocr = self._get_ocr_instance()
+                try:
+                    direct_result = test_ocr.ocr(test_image_path, cls=True)
+                finally:
+                    self._return_ocr_instance(test_ocr)
                 logger.info(f"Direct PaddleOCR result: {direct_result}")
                 
                 # Then test through our method
@@ -492,11 +599,38 @@ class VideoAnalyzer:
                             raise ImportError("PaddleOCR not available")
                         
                         try:
-                            logger.debug("Creating PaddleOCR instance with simple initialization...")
-                            # Use simple initialization like test_video_ocr.py
-                            self.ocr_reader = PaddleOCR()
+                            logger.debug("Creating PaddleOCR instance pool with OPTIMIZED settings for speed...")
+                            # Create ULTRA-OPTIMIZED OCR configuration for maximum speed
+                            self.ocr_config = {
+                                'use_angle_cls': False,         # Disable angle classification for speed
+                                'lang': 'en',                   # English language
+                                'use_gpu': True,                # Enable GPU if available
+                                'show_log': False,              # Reduce logging overhead
+                                'enable_mkldnn': True,          # Enable Intel MKL-DNN optimization
+                                'cpu_threads': 2,               # Reduced per-instance threads for pool
+                                'det_db_thresh': 0.2,           # Even lower threshold for faster detection
+                                'det_db_box_thresh': 0.3,       # Even lower threshold for faster detection  
+                                'det_db_unclip_ratio': 1.2,     # Reduced for faster processing
+                                'rec_batch_num': 16,            # Larger batch size for speed
+                                'cls_batch_num': 16,            # Larger batch size for speed
+                                'det_limit_side_len': 736,      # Reduced from default 960 for speed
+                                'det_limit_type': 'min',        # Use minimum limit for speed
+                                'max_text_length': 50,          # Limit text length for subtitle processing
+                                'use_space_char': True,         # Enable space recognition
+                                'drop_score': 0.3,              # Lower threshold to accept more results quickly
+                                'use_tensorrt': False,          # Disable TensorRT to avoid initialization overhead
+                                'precision': 'fp16',            # Use half precision for speed (if supported)
+                                'benchmark': True,              # Enable benchmark mode for consistent timing
+                            }
+                            
+                            # Create first instance and add to pool
+                            first_ocr = PaddleOCR(**self.ocr_config)
+                            self.ocr_pool.append(first_ocr)
+                            
+                            # Keep reference to first instance for compatibility
+                            self.ocr_reader = first_ocr
                             self.ocr_backend = "paddleocr"
-                            logger.success("PaddleOCR initialized successfully")
+                            logger.success(f"🚀 PaddleOCR pool initialized with 1/{self.max_ocr_instances} instances (OPTIMIZED for speed)!")
                                 
                         except Exception as paddle_error:
                             logger.error(f"🚨 PaddleOCR simple initialization failed: {type(paddle_error).__name__}: {paddle_error}")
@@ -722,9 +856,17 @@ class VideoAnalyzer:
         
         # Merge audio transcript with visual OCR texts for comprehensive content
         combined_texts = extracted_texts.copy()
-        if audio_analysis and audio_analysis.get("content", {}).get("transcript"):
-            combined_texts.append(audio_analysis["content"]["transcript"])
-            logger.info(f"📝 Combined text content: {len(extracted_texts)} visual + 1 audio = {len(combined_texts)} total")
+        if audio_analysis and audio_analysis.get("content"):
+            # Check for direct transcript (speech audio)
+            transcript = audio_analysis["content"].get("transcript")
+            
+            # Check for speech fallback transcript (music audio with speech fallback)
+            if not transcript and audio_analysis["content"].get("speech_fallback"):
+                transcript = audio_analysis["content"]["speech_fallback"].get("transcript")
+            
+            if transcript:
+                combined_texts.append(transcript)
+                logger.info(f"📝 Combined text content: {len(extracted_texts)} visual + 1 audio = {len(combined_texts)} total")
         
         logger.info("🎞️ [80%] Detecting scenes and temporal features...")
         # Detect scenes
@@ -1490,9 +1632,7 @@ class VideoAnalyzer:
         """Parallel frame analysis dengan advanced optimization and thread safety"""
         start_time = time.time()
         
-        # Memory management before parallel processing
-        import gc
-        gc.collect()
+        # Memory management removed - was slowing down processing unnecessarily
         
         # Pre-compute frame similarity groups with memory optimization
         logger.debug(f"Loading {len(frame_paths)} frames for similarity grouping...")
@@ -1516,8 +1656,11 @@ class VideoAnalyzer:
             
         frame_groups = self._group_similar_frames(loaded_frames)
         
-        # Use fewer threads to avoid memory issues (reduced from 4 to 2)
-        max_workers = min(2, len(frame_paths) // 5 + 1)  # Dynamic based on frame count
+        # Optimized threading: Use more workers since we eliminated OCR lock contention
+        import os
+        cpu_count = os.cpu_count() or 4
+        # Use more aggressive threading now that OCR instances don't block each other
+        max_workers = min(cpu_count, len(frame_paths) // 3 + 1, 8)  # Up to 8 workers max
         
         # Process frames in parallel using ThreadPoolExecutor with thread safety
         logger.debug(f"Starting parallel processing with {max_workers} workers for {len(frame_groups)} frame groups")
@@ -1657,10 +1800,16 @@ class VideoAnalyzer:
                 text_tokens = clip.tokenize(text_labels).to(self.device)
                 
                 with torch.no_grad():
-                    outputs = self.models['clip'](image_tensor, text_tokens)
-                    similarity = outputs.logits_per_image.softmax(dim=-1)
-                    image_features = outputs.image_embeds
+                    # Use proper OpenAI CLIP API
+                    image_features = self.models['clip'].encode_image(image_tensor)
+                    text_features = self.models['clip'].encode_text(text_tokens)
+                    
+                    # Normalize features
                     image_features = image_features / image_features.norm(dim=1, keepdim=True)
+                    text_features = text_features / text_features.norm(dim=1, keepdim=True)
+                    
+                    # Calculate similarity manually
+                    similarity = (image_features @ text_features.T).softmax(dim=-1)
                     
             elif CLIP_AVAILABLE == "transformers":
                 # Transformers CLIP with proper text encoding
@@ -2384,6 +2533,12 @@ class VideoAnalyzer:
             cv2.imwrite(preprocessed_path, full_preprocessed)
             logger.debug(f"Frame preprocessed for OCR: {preprocessed_path}")
             
+            # Cache the preprocessed result
+            if frame_hash:
+                with self.cache_lock:
+                    self.preprocessing_cache[frame_hash] = preprocessed_path
+                    logger.debug("📝 Preprocessing result cached")
+            
             return preprocessed_path
             
         except Exception as e:
@@ -2956,42 +3111,92 @@ class VideoAnalyzer:
             if self.ocr_backend == "paddleocr":
                 logger.debug("Using PaddleOCR for text extraction")
                 
-                # Preprocess image for better subtitle OCR
-                preprocessed_path = self._preprocess_frame_for_ocr(frame_path)
-                ocr_path = preprocessed_path if preprocessed_path else frame_path
+                # Smart preprocessing: fast text detection first
+                should_preprocess = self._fast_text_detection(frame_path)
+                if should_preprocess:
+                    # Preprocess image for better subtitle OCR with caching
+                    preprocessed_path = self._preprocess_frame_for_ocr(frame_path)
+                    ocr_path = preprocessed_path if preprocessed_path else frame_path
+                else:
+                    logger.debug("⚡ Skipping preprocessing - no text detected")
+                    ocr_path = frame_path
+                    preprocessed_path = None
                 
                 # PaddleOCR with proper error handling for memory issues
                 try:
-                    # Memory management for PaddleOCR
-                    import gc
-                    gc.collect()  # Clear memory before OCR
+                    # Removed gc.collect() - was unnecessarily slowing down OCR processing
                     
                     logger.debug(f"Calling PaddleOCR.ocr() on {ocr_path}")
-                    # Use thread-safe OCR call with dedicated OCR lock
-                    results = None
-                    with self.ocr_lock:  # Thread safety for OCR operations
+                    # Use OCR instance pool for parallel processing without locks
+                    ocr_instance = self._get_ocr_instance()
+                    try:
                         # Use ocr() method for better text detection and recognition
-                        results = self.ocr_reader.ocr(ocr_path)
+                        results = ocr_instance.ocr(ocr_path)
+                    finally:
+                        self._return_ocr_instance(ocr_instance)
                     
                     logger.debug(f"PaddleOCR raw results: {results}")
                     logger.debug(f"PaddleOCR results type: {type(results)}, length: {len(results) if results else 0}")
                     
                 except Exception as paddle_err:
-                    logger.error(f"PaddleOCR error: {type(paddle_err).__name__}: {paddle_err}")
+                    # Enhanced error logging with detailed diagnostics
+                    import psutil
+                    import os
+                    
+                    # Get system and file context information
+                    try:
+                        file_size = os.path.getsize(ocr_path) if os.path.exists(ocr_path) else "N/A"
+                        memory_usage = psutil.virtual_memory()
+                        available_memory = memory_usage.available / (1024 * 1024 * 1024)  # GB
+                    except:
+                        file_size = "Error getting size"
+                        available_memory = "Error getting memory"
+                    
+                    # Detailed error logging with stack trace
+                    logger.error(f"🚨 PaddleOCR error: {type(paddle_err).__name__}: {paddle_err}")
+                    logger.error(f"📄 Frame context: {ocr_path} (size: {file_size} bytes)")
+                    logger.error(f"💾 Available memory: {available_memory} GB")
+                    logger.error(f"🔧 OCR reader type: {type(self.ocr_reader)}")
+                    logger.error("📋 Full stack trace:")
+                    logger.error(traceback.format_exc())
+                    
                     if "Tensor holds no memory" in str(paddle_err):
                         logger.warning(f"PaddleOCR memory error, attempting recovery: {paddle_err}")
                         # Try to recover by reinitializing
                         try:
                             logger.debug("Attempting PaddleOCR recovery with simpler configuration")
-                            gc.collect()
-                            # Use simpler configuration for recovery
-                            results = self.ocr_reader.ocr(frame_path)
-                            logger.debug(f"PaddleOCR recovery successful: {results}")
+                            logger.debug(f"🧹 Running targeted garbage collection for recovery...")
+                            import gc
+                            gc.collect()  # Keep GC here for recovery scenarios only
+                            logger.debug(f"📊 Memory after GC: {psutil.virtual_memory().available / (1024 * 1024 * 1024):.2f} GB available")
+                            
+                            # Use simpler configuration for recovery with pool
+                            recovery_ocr = self._get_ocr_instance()
+                            try:
+                                results = recovery_ocr.ocr(frame_path)
+                                logger.debug(f"✅ PaddleOCR recovery successful: {results}")
+                            finally:
+                                self._return_ocr_instance(recovery_ocr)
                         except Exception as recovery_err:
-                            logger.error(f"PaddleOCR recovery failed: {recovery_err}")
+                            logger.error(f"❌ PaddleOCR recovery failed: {type(recovery_err).__name__}: {recovery_err}")
+                            logger.error("📋 Recovery failure stack trace:")
+                            logger.error(traceback.format_exc())
                             results = None
                     else:
-                        logger.error(f"PaddleOCR unrecoverable error: {paddle_err}")
+                        logger.error(f"💥 PaddleOCR unrecoverable error: {paddle_err}")
+                        logger.error("🔍 Error analysis:")
+                        error_str = str(paddle_err)
+                        if "CUDA" in error_str:
+                            logger.error("   - Possible CUDA/GPU issue detected")
+                        if "memory" in error_str.lower():
+                            logger.error("   - Memory-related error detected")
+                        if "model" in error_str.lower():
+                            logger.error("   - Model loading/inference issue detected")
+                        if "Unknown exception" in error_str:
+                            logger.error("   - Unknown exception - likely internal PaddleOCR error")
+                            logger.error(f"   - Frame details: {ocr_path}")
+                            logger.error(f"   - Preprocessed path: {preprocessed_path}")
+                            
                         results = None
                 
                 # Cleanup preprocessed file if created
@@ -3187,10 +3392,8 @@ class VideoAnalyzer:
                     logger.debug("Calling EasyOCR readtext with grayscale image and detail=1...")
                     logger.debug(f"EasyOCR parameters: image_path={ocr_frame_path}, detail=1")
                     
-                    # Memory management: Force garbage collection before EasyOCR operation
-                    import gc
-                    gc.collect()
-                    logger.debug("Memory management: garbage collection completed")
+                    # Removed unnecessary gc.collect() to improve performance
+                    logger.debug("Starting EasyOCR processing")
                     
                     # CRITICAL FIX: Pass numpy array directly to EasyOCR instead of file path
                     # This bypasses EasyOCR's internal image loading that causes unpacking error
@@ -3224,9 +3427,8 @@ class VideoAnalyzer:
                     for attempt_name, attempt_func in easyocr_attempts:
                         try:
                             logger.debug(f"EasyOCR attempt: {attempt_name}")
-                            # Use OCR lock for thread safety
-                            with self.ocr_lock:
-                                results = attempt_func()
+                            # EasyOCR doesn't use the pool (it's thread-safe by default)
+                            results = attempt_func()
                             logger.debug(f"EasyOCR success with {attempt_name}: {len(results) if results else 0} results found")
                             
                             # Log first result format for debugging
@@ -3234,8 +3436,7 @@ class VideoAnalyzer:
                                 first_result = results[0]
                                 logger.debug(f"First result format: type={type(first_result)}, len={len(first_result) if hasattr(first_result, '__len__') else 'N/A'}")
                             
-                            # Memory management: Force garbage collection after successful operation
-                            gc.collect()
+                            # Removed gc.collect() - was slowing down successful OCR operations
                             break  # Success, exit the retry loop
                             
                         except Exception as attempt_error:
@@ -3830,7 +4031,7 @@ class VideoAnalyzer:
     
     def _preprocess_frame_for_ocr(self, frame_path: str) -> Optional[str]:
         """
-        Preprocess frame image for better OCR accuracy, especially for subtitles
+        Preprocess frame image for better OCR accuracy, especially for subtitles with caching
         
         Returns:
             Path to preprocessed image or None if preprocessing failed
@@ -3839,6 +4040,20 @@ class VideoAnalyzer:
             import cv2
             import tempfile
             import os
+            import hashlib
+            
+            # Check preprocessing cache first
+            frame_hash = self._calculate_frame_hash(frame_path)
+            if frame_hash:
+                with self.cache_lock:
+                    if frame_hash in self.preprocessing_cache:
+                        cached_path = self.preprocessing_cache[frame_hash]
+                        if os.path.exists(cached_path):
+                            logger.debug("⚡ Preprocessing cache hit")
+                            return cached_path
+                        else:
+                            # Clean up invalid cache entry
+                            del self.preprocessing_cache[frame_hash]
             
             # Read the frame
             img = cv2.imread(frame_path)
@@ -3892,6 +4107,12 @@ class VideoAnalyzer:
             
             cv2.imwrite(preprocessed_path, full_preprocessed)
             logger.debug(f"Frame preprocessed for OCR: {preprocessed_path}")
+            
+            # Cache the preprocessed result
+            if frame_hash:
+                with self.cache_lock:
+                    self.preprocessing_cache[frame_hash] = preprocessed_path
+                    logger.debug("📝 Preprocessing result cached")
             
             return preprocessed_path
             

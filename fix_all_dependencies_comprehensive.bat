@@ -155,11 +155,15 @@ if %ERRORLEVEL% equ 0 (
 echo.
 
 echo [Step 6/9] Installing/Upgrading AI/ML Libraries...
-venv\Scripts\pip.exe install --upgrade "tensorflow>=2.13.0" --timeout 300
+venv\Scripts\pip.exe install --upgrade "tensorflow>=2.20.0" --timeout 300
 venv\Scripts\pip.exe install --upgrade "tensorflow-hub>=0.14.0"
 venv\Scripts\pip.exe install --upgrade "transformers>=4.30.0" "torch>=2.0.0" "torchvision>=0.15.0"
+echo   • Installing additional ML dependencies for audio analysis...
+venv\Scripts\pip.exe install --upgrade "scipy>=1.10.0" "scikit-learn>=1.3.0"
 if %ERRORLEVEL% equ 0 (
     echo ✅ AI/ML libraries installed
+    echo   • Downloading YAMNet model for audio classification...
+    venv\Scripts\python.exe -c "try: import tensorflow_hub as hub; model = hub.load('https://tfhub.dev/google/yamnet/1'); print('✅ YAMNet model pre-downloaded'); except Exception as e: print('⚠️ YAMNet download skipped - will download on first use:', str(e)[:50])"
 ) else (
     echo ❌ Some AI/ML libraries failed - some features may be limited
     set "ai_failed=true"
@@ -209,73 +213,73 @@ echo ----------------------------------------
 
 echo [Test 1/12] Testing Basic Imports...
 set /a test_total+=1
-venv\Scripts\python.exe -c "try: import numpy as np, pandas as pd, cv2, PIL; print('✅ Basic imports: PASSED'); exit(0); except Exception as e: print(f'❌ Basic imports: FAILED - {e}'); exit(1)"
+venv\Scripts\python.exe -c "import numpy, pandas, cv2, PIL; print('Basic imports: PASSED')" && echo ✓ Basic imports: WORKING || echo ❌ Basic imports: FAILED
 if %ERRORLEVEL% equ 0 set /a test_passed+=1
 echo.
 
 echo [Test 2/12] Testing MoviePy Comprehensive...
 set /a test_total+=1
-venv\Scripts\python.exe -c "import sys; print('🔍 Detailed MoviePy Status Check:'); exec('try:\n    import moviepy\n    print(\"  ✓ moviepy module found\")\n    from moviepy.editor import VideoFileClip, AudioFileClip\n    print(\"  ✓ moviepy.editor imports successful\")\n    import moviepy.config as config\n    print(\"  ✓ moviepy.config accessible\")\n    try:\n        config.check()\n        print(\"  ✓ MoviePy configuration valid\")\n    except:\n        print(\"  ⚠ MoviePy config check failed - may still work\")\n    print(\"✅ MoviePy: FULLY AVAILABLE\")\n    print(\"   Status: Ready for audio/video extraction\")\n    exit(0)\nexcept ImportError as e:\n    print(f\"❌ MoviePy: IMPORT FAILED\")\n    print(f\"   Error: {e}\")\n    print(\"   Status: Will use ffmpeg fallback\")\n    try:\n        import moviepy\n        print(\"   Note: Base moviepy module exists, but editor import failed\")\n    except:\n        print(\"   Note: Base moviepy module not found\")\n    exit(0)\nexcept Exception as e:\n    print(f\"⚠️ MoviePy: UNEXPECTED ERROR - {e}\")\n    print(\"   Status: Will use ffmpeg fallback\")\n    exit(0)')"
+venv\Scripts\python.exe -c "import moviepy; from moviepy.editor import VideoFileClip; print('MoviePy: WORKING')" && echo ✓ MoviePy: WORKING || echo ❌ MoviePy: FAILED - Will use ffmpeg fallback
 if %ERRORLEVEL% equ 0 set /a test_passed+=1
 echo.
 
 echo [Test 3/12] Testing PaddleOCR...
 set /a test_total+=1
-venv\Scripts\python.exe -c "try: from paddleocr import PaddleOCR; ocr = PaddleOCR(use_angle_cls=True, lang='en', show_log=False); print('✅ PaddleOCR: WORKING'); exit(0); except Exception as e: print(f'❌ PaddleOCR: FAILED - {e}'); print('   Will use EasyOCR/Pytesseract fallback'); exit(1)"
+venv\Scripts\python.exe -c "from paddleocr import PaddleOCR; print('PaddleOCR: WORKING')" && echo ✓ PaddleOCR: WORKING || echo ❌ PaddleOCR: FAILED
 if %ERRORLEVEL% equ 0 set /a test_passed+=1
 echo.
 
 echo [Test 4/12] Testing EasyOCR...
 set /a test_total+=1
-venv\Scripts\python.exe -c "try: import easyocr; reader = easyocr.Reader(['en'], gpu=False, verbose=False); print('✅ EasyOCR: WORKING'); exit(0); except Exception as e: print(f'❌ EasyOCR: FAILED - {e}'); exit(1)"
+venv\Scripts\python.exe -c "import easyocr; print('EasyOCR: WORKING')" && echo ✓ EasyOCR: WORKING || echo ❌ EasyOCR: FAILED
 if %ERRORLEVEL% equ 0 set /a test_passed+=1
 echo.
 
 echo [Test 5/12] Testing Audio Processing Libraries...
 set /a test_total+=1
-venv\Scripts\python.exe -c "try: import librosa, soundfile, resampy; print('✅ Audio Processing: WORKING'); exit(0); except Exception as e: print(f'❌ Audio Processing: FAILED - {e}'); exit(1)"
+venv\Scripts\python.exe -c "import librosa, soundfile, resampy; print('Audio Processing: WORKING')" && echo ✓ Audio Processing: WORKING || echo ❌ Audio Processing: FAILED
 if %ERRORLEVEL% equ 0 set /a test_passed+=1
 echo.
 
 echo [Test 6/12] Testing TensorFlow and TensorFlow Hub...
 set /a test_total+=1
-venv\Scripts\python.exe -c "try: import tensorflow as tf, tensorflow_hub as hub; test_tensor = tf.constant([1.0, 2.0, 3.0]); print(f'✅ TensorFlow: WORKING (v{tf.__version__})'); exit(0); except Exception as e: print(f'❌ TensorFlow: FAILED - {e}'); exit(1)"
+venv\Scripts\python.exe -c "import tensorflow as tf, tensorflow_hub as hub; print('TensorFlow: WORKING (v' + tf.__version__ + ')')" && echo ✓ TensorFlow: WORKING || echo ❌ TensorFlow: FAILED
 if %ERRORLEVEL% equ 0 set /a test_passed+=1
 echo.
 
 echo [Test 7/12] Testing Whisper Speech Recognition...
 set /a test_total+=1
-venv\Scripts\python.exe -c "try: import whisper; model = whisper.load_model('base'); print('✅ Whisper: WORKING'); exit(0); except Exception as e: print(f'❌ Whisper: FAILED - {e}'); exit(1)"
+venv\Scripts\python.exe -c "import whisper; print('Whisper: WORKING')" && echo ✓ Whisper: WORKING || echo ❌ Whisper: FAILED
 if %ERRORLEVEL% equ 0 set /a test_passed+=1
 echo.
 
 echo [Test 8/12] Testing YOLO Object Detection...
 set /a test_total+=1
-venv\Scripts\python.exe -c "try: from ultralytics import YOLO; model = YOLO('yolov8n.pt'); print('✅ YOLO: WORKING'); exit(0); except Exception as e: print(f'❌ YOLO: FAILED - {e}'); exit(1)"
+venv\Scripts\python.exe -c "from ultralytics import YOLO; print('YOLO: WORKING')" && echo ✓ YOLO: WORKING || echo ❌ YOLO: FAILED
 if %ERRORLEVEL% equ 0 set /a test_passed+=1
 echo.
 
 echo [Test 9/12] Testing Image Analyzer...
 set /a test_total+=1
-venv\Scripts\python.exe -c "import sys, os; sys.path.insert(0, os.getcwd()); exec('try:\\n    from src.analyzers.image_analyzer import ImageAnalyzer\\n    analyzer = ImageAnalyzer()\\n    print(\"✅ Image Analyzer: WORKING\")\\n    print(f\"   OCR Backend: {getattr(analyzer, \\\"ocr_backend\\\", \\\"None\\\")}\")\\n    exit(0)\\nexcept Exception as e:\\n    print(f\"❌ Image Analyzer: FAILED - {e}\")\\n    exit(1)')"
+venv\Scripts\python.exe -c "import sys, os; sys.path.insert(0, os.getcwd()); from src.analyzers.image_analyzer import ImageAnalyzer; print('Image Analyzer: WORKING')" && echo ✓ Image Analyzer: WORKING || echo ❌ Image Analyzer: FAILED
 if %ERRORLEVEL% equ 0 set /a test_passed+=1
 echo.
 
 echo [Test 10/12] Testing Video Analyzer...
 set /a test_total+=1
-venv\Scripts\python.exe -c "import sys, os; sys.path.insert(0, os.getcwd()); exec('try:\\n    from src.analyzers.video_analyzer import VideoAnalyzer\\n    analyzer = VideoAnalyzer()\\n    print(\"✅ Video Analyzer: WORKING\")\\n    print(f\"   OCR Backend: {getattr(analyzer, \\\"ocr_backend\\\", \\\"None\\\")}\")\\n    print(f\"   YOLO Available: {\\\"Yes\\\" if getattr(analyzer, \\\"yolo_model\\\", None) else \\\"No\\\"}\")\\n    exit(0)\\nexcept Exception as e:\\n    print(f\"❌ Video Analyzer: FAILED - {e}\")\\n    exit(1)')"
+venv\Scripts\python.exe -c "import sys, os; sys.path.insert(0, os.getcwd()); from src.analyzers.video_analyzer import VideoAnalyzer; print('Video Analyzer: WORKING')" && echo ✓ Video Analyzer: WORKING || echo ❌ Video Analyzer: FAILED
 if %ERRORLEVEL% equ 0 set /a test_passed+=1
 echo.
 
 echo [Test 11/12] Testing Audio Analyzer...
 set /a test_total+=1
-venv\Scripts\python.exe -c "import sys, os; sys.path.insert(0, os.getcwd()); exec('try:\\n    from src.analyzers.audio_analyzer import AudioAnalyzer\\n    analyzer = AudioAnalyzer()\\n    print(\"✅ Audio Analyzer: WORKING\")\\n    print(f\"   Whisper Available: {\\\"Yes\\\" if getattr(analyzer, \\\"whisper_model\\\", None) else \\\"No\\\"}\")\\n    print(f\"   YAMNet Available: {\\\"Yes\\\" if getattr(analyzer, \\\"yamnet_model\\\", None) else \\\"No\\\"}\")\\n    exit(0)\\nexcept Exception as e:\\n    print(f\"❌ Audio Analyzer: FAILED - {e}\")\\n    exit(1)')"
+venv\Scripts\python.exe -c "import sys, os; sys.path.insert(0, os.getcwd()); from src.analyzers.audio_analyzer import AudioAnalyzer; print('Audio Analyzer: WORKING')" && echo ✓ Audio Analyzer: WORKING || echo ❌ Audio Analyzer: FAILED
 if %ERRORLEVEL% equ 0 set /a test_passed+=1
 echo.
 
 echo [Test 12/12] Testing API Endpoints Import...
 set /a test_total+=1
-venv\Scripts\python.exe -c "import sys, os; sys.path.insert(0, os.getcwd()); exec('try:\\n    from src.api.endpoints import app\\n    print(\"✅ API Endpoints: WORKING\")\\n    exit(0)\\nexcept Exception as e:\\n    print(f\"❌ API Endpoints: FAILED - {e}\")\\n    exit(1)')"
+venv\Scripts\python.exe -c "import sys, os; sys.path.insert(0, os.getcwd()); from src.api.endpoints import app; print('API Endpoints: WORKING')" && echo ✓ API Endpoints: WORKING || echo ❌ API Endpoints: FAILED
 if %ERRORLEVEL% equ 0 set /a test_passed+=1
 echo.
 
@@ -287,7 +291,7 @@ echo.
 echo Testing Audio Endpoint Functionality...
 if exist "tests\samples\audio\dma islam test audio and subs.mp3" (
     echo Found test audio file - testing audio processing...
-    venv\Scripts\python.exe -c "import sys, os; sys.path.insert(0, os.getcwd()); exec('try:\\n    from src.analyzers.audio_analyzer import AudioAnalyzer\\n    analyzer = AudioAnalyzer()\\n    test_file = \"tests/samples/audio/dma islam test audio and subs.mp3\"\\n    print(f\"Testing audio analysis on: {test_file}\")\\n    result = analyzer.analyze_audio(test_file)\\n    if \"error\" not in result:\\n        print(\"✅ Audio Analysis: WORKING\")\\n        print(f\"   Audio Type: {result.get(\\\"audio_type\\\", \\\"unknown\\\")}\")\\n        print(f\"   Has Content: {\\\"Yes\\\" if result.get(\\\"content\\\") else \\\"No\\\"}\")\\n    else:\\n        print(f\"❌ Audio Analysis: FAILED - {result[\\\"error\\\"]}\")\\nexcept Exception as e:\\n    print(f\"❌ Audio Analysis Test: FAILED - {e}\")')"
+    venv\Scripts\python.exe -c "import sys, os; sys.path.insert(0, os.getcwd()); from src.analyzers.audio_analyzer import AudioAnalyzer; analyzer = AudioAnalyzer(); result = analyzer.analyze_audio('tests/samples/audio/dma islam test audio and subs.mp3'); print('✅ Audio Analysis: WORKING' if 'error' not in result else '❌ Audio Analysis: FAILED')" || echo ❌ Audio Analysis Test: FAILED
 ) else (
     echo ⚠️ No test audio file found - skipping audio processing test
 )

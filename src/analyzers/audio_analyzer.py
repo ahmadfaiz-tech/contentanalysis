@@ -8,6 +8,7 @@ import os
 import json
 import tempfile
 import requests
+import hashlib
 from typing import Dict, List, Tuple, Optional, Any
 from pathlib import Path
 
@@ -25,7 +26,7 @@ except ImportError as e:
 
 # Try to import MoviePy for audio extraction
 try:
-    from moviepy.editor import VideoFileClip
+    from moviepy import VideoFileClip
     MOVIEPY_AVAILABLE = True
     logger.info("MoviePy available for audio extraction")
 except ImportError as e:
@@ -55,41 +56,33 @@ except ImportError as e:
     SPEECHRECOGNITION_AVAILABLE = False
     logger.warning(f"SpeechRecognition not available: {e}. Limited STT options")
 
-# Try to import YAMNet for audio classification
-YAMNET_AVAILABLE = False
-YAMNET_ERROR = None
+# Advanced audio analysis libraries
+ADVANCED_AUDIO_AVAILABLE = False
 try:
-    logger.info("✓ Attempting to import YAMNet dependencies...")
+    logger.info("✓ Attempting to import advanced audio analysis libraries...")
     
-    import tensorflow as tf
-    logger.info(f"✓ TensorFlow imported successfully: {tf.__version__}")
-    
-    # Alternative: Use TensorFlow directly for audio processing
-    try:
-        # Test basic TensorFlow functionality
-        logger.info("✓ Testing basic TensorFlow functionality...")
-        test_tensor = tf.constant([1.0, 2.0, 3.0])
-        logger.info(f"✓ TensorFlow basic test passed: {test_tensor}")
-        
-        # We can still use TensorFlow for audio processing even without YAMNet
-        YAMNET_AVAILABLE = True  # Mark as available for our custom implementation
-        logger.info("✓ Using TensorFlow-based audio processing with custom YAMNet alternative")
-        
-    except Exception as tf_error:
-        logger.error(f"✗ TensorFlow basic functionality failed: {tf_error}")
-        YAMNET_AVAILABLE = False
-    
+    import librosa
+    import soundfile
     import resampy
-    logger.info(f"✓ Resampy imported successfully")
+    import pyAudioAnalysis
+    
+    logger.info("✓ Advanced audio libraries imported successfully:")
+    logger.info(f"   • Librosa: {librosa.__version__}")
+    logger.info(f"   • SoundFile: {soundfile.__version__}")
+    logger.info(f"   • Resampy: {resampy.__version__}")
+    logger.info(f"   • PyAudioAnalysis: {pyAudioAnalysis.__version__}")
+    
+    ADVANCED_AUDIO_AVAILABLE = True
+    logger.info("✓ Using advanced audio analysis with multiple engines")
     
 except ImportError as e:
-    YAMNET_AVAILABLE = False
-    YAMNET_ERROR = f"Import error: {e}"
-    logger.error(f"✗ YAMNet dependencies import failed: {e}")
+    ADVANCED_AUDIO_AVAILABLE = False
+    logger.warning(f"⚠️ Advanced audio libraries not available: {e}")
+    logger.info("✓ Will use basic audio analysis fallback")
 except Exception as e:
-    YAMNET_AVAILABLE = False
-    YAMNET_ERROR = f"General error: {e}"
-    logger.error(f"✗ YAMNet dependencies test failed: {e}")
+    ADVANCED_AUDIO_AVAILABLE = False
+    logger.warning(f"⚠️ Advanced audio libraries test failed: {e}")
+    logger.info("✓ Will use basic audio analysis fallback")
 
 
 class AudioAnalyzer:
@@ -98,67 +91,63 @@ class AudioAnalyzer:
     def __init__(self):
         self.whisper_model = None
         self.sr_recognizer = None
-        self.yamnet_model = None
-        self.yamnet_class_names = None
+        self.advanced_audio_available = ADVANCED_AUDIO_AVAILABLE
         self._initialize_models()
         
-        # Enhanced audio classification thresholds (fallback for non-YAMNet classification)
-        self.music_tempo_threshold = (60, 180)  # BPM range for music (wider range)
-        self.speech_zero_crossing_threshold = 0.05  # Lower threshold, speech has higher ZCR
-        self.music_spectral_rolloff_threshold = 4000  # Absolute frequency in Hz (music has higher rolloff)
-        self.music_spectral_bandwidth_threshold = 2000  # Music typically has wider spectral bandwidth
+        # Advanced audio classification thresholds
+        self.music_tempo_threshold = (60, 180)  # BPM range for music
+        self.speech_zero_crossing_threshold = 0.05  # Speech has higher ZCR
+        self.music_spectral_rolloff_threshold = 4000  # Music has higher frequencies
+        self.music_spectral_bandwidth_threshold = 2000  # Music has wider bandwidth
         
-        # YAMNet class mappings for music vs speech
+        # Advanced audio feature thresholds
+        self.music_mfcc_variance_threshold = 0.8  # Music has more MFCC variance
+        self.speech_spectral_centroid_threshold = 2000  # Speech typically lower centroid
+        self.music_harmonic_ratio_threshold = 0.3  # Music has more harmonic content
+        
+        # Audio classification classes
         self.music_classes = [
             'Music', 'Musical instrument', 'Piano', 'Guitar', 'Drum', 'Singing',
             'Song', 'Pop music', 'Rock music', 'Electronic music', 'Dance music',
             'Hip hop music', 'Country music', 'Jazz', 'Classical music', 'Opera',
-            'Background music', 'Theme music'
+            'Background music', 'Theme music', 'Instrumental', 'Vocal music'
         ]
         
         self.speech_classes = [
             'Speech', 'Male speech, man speaking', 'Female speech, woman speaking',
             'Child speech, kid speaking', 'Conversation', 'Narration, monologue',
             'Baby cry, infant cry', 'Screaming', 'Whispering', 'Laughter',
-            'Speech synthesizer', 'Podcast', 'Radio', 'Television'
+            'Speech synthesizer', 'Podcast', 'Radio', 'Television', 'Lecture',
+            'Interview', 'Presentation', 'Call center', 'Voice message'
         ]
         
     def _initialize_models(self):
-        """Initialize audio analysis and speech-to-text models"""
+        """Initialize advanced audio analysis and speech-to-text models"""
         try:
-            # Initialize YAMNet model for audio classification (highest priority)
-            if YAMNET_AVAILABLE:
-                logger.info("✓ Initializing custom YAMNet alternative audio classification model...")
+            # Initialize advanced audio analysis models
+            if self.advanced_audio_available:
+                logger.info("✓ Initializing advanced audio analysis models...")
+                
+                # Test advanced audio libraries
                 try:
-                    # Custom YAMNet alternative using TensorFlow directly
-                    import numpy as np
-                    logger.info("✓ TensorFlow available for custom audio classification model")
+                    import librosa
+                    import soundfile
+                    import resampy
+                    import pyAudioAnalysis
                     
-                    # Initialize custom model components
-                    self.yamnet_model = "custom_tensorflow_model"
-                    self.yamnet_class_names = [
-                        'Music', 'Musical instrument', 'Piano', 'Guitar', 'Drum', 'Singing',
-                        'Song', 'Pop music', 'Rock music', 'Electronic music', 'Dance music',
-                        'Hip hop music', 'Country music', 'Jazz', 'Classical music', 'Opera',
-                        'Background music', 'Theme music', 'Speech', 'Male speech, man speaking', 
-                        'Female speech, woman speaking', 'Child speech, kid speaking', 'Conversation', 
-                        'Narration, monologue', 'Baby cry, infant cry', 'Screaming', 'Whispering',
-                        'Laughter', 'Speech synthesizer', 'Podcast', 'Radio', 'Television'
-                    ]
+                    logger.success("✓ Advanced audio analysis models initialized successfully")
+                    logger.info("✓ Using multi-engine audio analysis:")
+                    logger.info("   • Librosa: Spectral analysis, tempo detection, MFCC features")
+                    logger.info("   • SoundFile: High-quality audio I/O")
+                    logger.info("   • Resampy: Audio resampling")
+                    logger.info("   • PyAudioAnalysis: Advanced audio classification")
                     
-                    logger.success(f"✓ Custom YAMNet alternative initialized with {len(self.yamnet_class_names)} classes")
-                    logger.info("✓ Using TensorFlow-based custom audio classification model")
-                    
-                except Exception as yamnet_error:
-                    logger.error(f"✗ Custom YAMNet initialization failed: {type(yamnet_error).__name__}: {yamnet_error}")
-                    logger.error(f"📍 Full error details: {str(yamnet_error)}")
-                    
-                    self.yamnet_model = None
-                    self.yamnet_class_names = None
-                    logger.warning("✗ Falling back to spectral analysis and heuristics")
+                except Exception as audio_error:
+                    logger.error(f"✗ Advanced audio models failed: {audio_error}")
+                    self.advanced_audio_available = False
+                    logger.warning("✗ Falling back to basic audio analysis")
             else:
-                logger.warning(f"✗ YAMNet not available - {YAMNET_ERROR}")
-                logger.warning("✗ Will use spectral analysis and enhanced heuristics")
+                logger.info("✓ Using basic audio analysis with enhanced heuristics")
             
             # Initialize Whisper model for speech-to-text (preferred)
             if WHISPER_AVAILABLE:
@@ -204,12 +193,8 @@ class AudioAnalyzer:
         # Step 2: Extract audio from video
         audio_path = self._extract_audio(video_path)
         if not audio_path:
-            return {
-                "has_audio": True,
-                "audio_type": "unknown",
-                "content": {},
-                "error": "Failed to extract audio from video"
-            }
+            logger.warning("Audio extraction failed, trying direct video processing as audio file...")
+            return self._analyze_video_directly(video_path)
         
         try:
             # Step 3: Classify audio type (music vs speech)
@@ -375,6 +360,91 @@ class AudioAnalyzer:
                 "error": f"Pure audio analysis failed: {str(e)}"
             }
     
+    def _analyze_video_directly(self, video_path: str) -> Dict[str, Any]:
+        """
+        Analyze video file directly as audio input when extraction fails
+        Fallback method that treats video file as audio file for direct processing
+        
+        Args:
+            video_path: Path to video file to process as audio
+            
+        Returns:
+            Dictionary containing audio analysis results
+        """
+        logger.info(f"🎵 Starting direct video-as-audio analysis for: {video_path}")
+        
+        try:
+            # Step 1: Classify audio type (music vs speech) - works with video files
+            audio_type, classification_confidence = self._classify_audio_type(video_path)
+            logger.info(f"✓ Video audio classified as: {audio_type} (confidence: {classification_confidence:.2f})")
+            
+            # Step 2: Process based on audio type and confidence
+            content = {}
+            processing_error = None
+            
+            # For low confidence classifications, process as mixed content
+            if classification_confidence < 0.75:
+                logger.info(f"✓ Low confidence ({classification_confidence:.2f}), processing as mixed content...")
+                speech_content, speech_error = self._process_speech_audio(video_path)
+                music_content, music_error = self._process_music_audio(video_path)
+                
+                content = {
+                    "mixed_content": True,
+                    "classification_confidence": classification_confidence,
+                    "speech_analysis": speech_content if not speech_error else {"error": speech_error},
+                    "music_analysis": music_content if not music_error else {"error": music_error}
+                }
+                
+                # Prefer speech if we got good transcript
+                if not speech_error and speech_content.get("transcript") and len(speech_content["transcript"].strip()) > 10:
+                    content["primary_content"] = "speech"
+                    logger.info("✓ Mixed content: Speech analysis produced good results, using as primary")
+                else:
+                    content["primary_content"] = "music"
+                    logger.info("✓ Mixed content: Using music analysis as primary")
+                    
+            elif audio_type.lower() == "speech":
+                content, processing_error = self._process_speech_audio(video_path)
+            elif audio_type.lower() == "music":
+                content, processing_error = self._process_music_audio(video_path)
+                
+                # Add speech fallback for music if no music identification achieved
+                if not processing_error and not content.get("song_title") and not content.get("artist"):
+                    logger.info("✓ Music processing didn't identify song, trying speech fallback...")
+                    speech_content, speech_error = self._process_speech_audio(video_path)
+                    if not speech_error and speech_content.get("transcript"):
+                        content["speech_fallback"] = speech_content
+                        logger.info("✓ Speech fallback successful for music content")
+            else:
+                # Unknown or mixed - try both
+                logger.info("✓ Unknown audio type, trying both speech and music processing...")
+                speech_content, speech_error = self._process_speech_audio(video_path)
+                if speech_error:
+                    content, processing_error = self._process_music_audio(video_path)
+                else:
+                    content = speech_content
+                    
+            # Build response
+            result = {
+                "has_audio": True,
+                "audio_type": audio_type,
+                "content": content
+            }
+            
+            if processing_error:
+                result["error"] = processing_error
+            
+            return result
+            
+        except Exception as e:
+            logger.error(f"Direct video analysis failed: {e}")
+            return {
+                "has_audio": True,
+                "audio_type": "unknown",
+                "content": {},
+                "error": f"Direct video analysis failed: {str(e)}"
+            }
+    
     def _calculate_file_hash(self, file_path: str) -> str:
         """Calculate MD5 hash of file for deduplication"""
         try:
@@ -425,6 +495,23 @@ class AudioAnalyzer:
         except Exception as e:
             logger.warning(f"Audio preprocessing failed, using original: {e}")
             return audio_path
+    
+    def _load_yamnet_class_names(self) -> List[str]:
+        """Load YAMNet class names"""
+        try:
+            # YAMNet uses AudioSet ontology with 521 classes
+            # For simplicity, we'll use a subset focused on music/speech
+            return [
+                'Music', 'Musical instrument', 'Piano', 'Guitar', 'Drum', 'Singing',
+                'Song', 'Pop music', 'Rock music', 'Electronic music', 'Dance music',
+                'Hip hop music', 'Country music', 'Jazz', 'Classical music', 'Opera',
+                'Background music', 'Theme music', 'Speech', 'Male speech, man speaking', 
+                'Female speech, woman speaking', 'Child speech, kid speaking', 'Conversation', 
+                'Narration, monologue', 'Baby cry, infant cry', 'Screaming', 'Whispering',
+                'Laughter', 'Speech synthesizer', 'Podcast', 'Radio', 'Television'
+            ]
+        except:
+            return ['Music', 'Speech', 'Unknown']
     
     def _check_audio_presence(self, video_path: str) -> Tuple[bool, Dict[str, Any]]:
         """Check if video file has audio track and get basic info"""
@@ -527,46 +614,58 @@ class AudioAnalyzer:
     
     def _classify_audio_type(self, audio_path: str) -> Tuple[str, float]:
         """
-        Classify audio as music, speech, or mixed content using ensemble approach
+        Classify audio as music, speech, or mixed content using advanced ensemble approach
         
         Returns:
             Tuple of (audio_type, confidence_score)
         """
-        logger.info(f"✓ === STARTING AUDIO TYPE CLASSIFICATION ===")
+        logger.info(f"✓ === STARTING ADVANCED AUDIO TYPE CLASSIFICATION ===")
         logger.info(f"✓ Audio file: {audio_path}")
         
-        # Method 1: YAMNet classification (preferred, most accurate)
-        logger.info(f"✓ === METHOD 1: YAMNet Classification ===")
-        if self.yamnet_model is not None and self.yamnet_class_names is not None:
-            logger.info(f"✓ YAMNet model is available - attempting classification...")
-            yamnet_result = self._classify_with_yamnet(audio_path)
-            if yamnet_result[0] != "unknown":
-                logger.success(f"✓ YAMNet successful: {yamnet_result[0]} (confidence: {yamnet_result[1]:.3f})")
-                logger.info(f"✓ === CLASSIFICATION COMPLETE - Using YAMNet result ===")
-                return yamnet_result
+        # Method 1: Advanced multi-engine classification (highest priority)
+        logger.info(f"✓ === METHOD 1: Advanced Multi-Engine Classification ===")
+        if self.advanced_audio_available:
+            logger.info(f"✓ Advanced audio engines available - attempting classification...")
+            advanced_result = self._classify_with_advanced_engines(audio_path)
+            if advanced_result[0] != "unknown":
+                logger.success(f"✓ Advanced classification successful: {advanced_result[0]} (confidence: {advanced_result[1]:.3f})")
+                logger.info(f"✓ === CLASSIFICATION COMPLETE - Using advanced result ===")
+                return advanced_result
             else:
-                logger.warning(f"✗ YAMNet failed or returned unknown result")
+                logger.warning(f"✗ Advanced classification failed or returned unknown result")
         else:
-            logger.warning(f"✗ YAMNet model not available")
-            if YAMNET_ERROR:
-                logger.warning(f"   Reason: {YAMNET_ERROR}")
+            logger.warning(f"✗ Advanced audio engines not available")
         
-        # Method 2: Spectral analysis fallback (if librosa available)
-        logger.info(f"✓ === METHOD 2: Spectral Analysis Classification ===")
+        # Method 2: PyAudioAnalysis classification
+        logger.info(f"✓ === METHOD 2: PyAudioAnalysis Classification ===")
+        try:
+            import pyAudioAnalysis
+            pyaudio_result = self._classify_with_pyaudio_analysis(audio_path)
+            if pyaudio_result[0] != "unknown":
+                logger.success(f"✓ PyAudioAnalysis successful: {pyaudio_result[0]} (confidence: {pyaudio_result[1]:.3f})")
+                logger.info(f"✓ === CLASSIFICATION COMPLETE - Using PyAudioAnalysis result ===")
+                return pyaudio_result
+            else:
+                logger.warning(f"✗ PyAudioAnalysis failed or returned unknown result")
+        except ImportError:
+            logger.warning(f"✗ PyAudioAnalysis not available - skipping")
+        
+        # Method 3: Enhanced spectral analysis (if librosa available)
+        logger.info(f"✓ === METHOD 3: Enhanced Spectral Analysis Classification ===")
         if LIBROSA_AVAILABLE:
-            logger.info(f"✓ Librosa is available - attempting spectral analysis...")
-            spectral_result = self._classify_with_spectral_analysis(audio_path)
+            logger.info(f"✓ Librosa is available - attempting enhanced spectral analysis...")
+            spectral_result = self._classify_with_enhanced_spectral_analysis(audio_path)
             if spectral_result[0] != "unknown":
-                logger.success(f"✓ Spectral analysis successful: {spectral_result[0]} (confidence: {spectral_result[1]:.3f})")
-                logger.info(f"✓ === CLASSIFICATION COMPLETE - Using spectral analysis result ===")
+                logger.success(f"✓ Enhanced spectral analysis successful: {spectral_result[0]} (confidence: {spectral_result[1]:.3f})")
+                logger.info(f"✓ === CLASSIFICATION COMPLETE - Using enhanced spectral result ===")
                 return spectral_result
             else:
-                logger.warning(f"✗ Spectral analysis failed or returned unknown result")
+                logger.warning(f"✗ Enhanced spectral analysis failed or returned unknown result")
         else:
-            logger.warning(f"✗ Librosa not available - skipping spectral analysis")
+            logger.warning(f"✗ Librosa not available - skipping enhanced spectral analysis")
         
-        # Method 3: Simple frequency analysis (if scipy available)
-        logger.info(f"✓ === METHOD 3: Simple Frequency Analysis ===")
+        # Method 4: Simple frequency analysis (if scipy available)
+        logger.info(f"✓ === METHOD 4: Simple Frequency Analysis ===")
         try:
             import scipy.io.wavfile
             frequency_result = self._classify_with_frequency_analysis(audio_path)
@@ -579,125 +678,153 @@ class AudioAnalyzer:
         except ImportError:
             logger.warning(f"✗ SciPy not available - skipping frequency analysis")
         
-        # Method 4: Enhanced heuristics fallback
-        logger.info(f"✓ === METHOD 4: Enhanced Heuristics Classification (FINAL FALLBACK) ===")
+        # Method 5: Enhanced heuristics fallback
+        logger.info(f"✓ === METHOD 5: Enhanced Heuristics Classification (FINAL FALLBACK) ===")
         logger.info(f"✗ Using enhanced heuristics as final fallback method...")
-        heuristic_result = self._classify_with_heuristics(audio_path)
+        heuristic_result = self._classify_with_enhanced_heuristics(audio_path)
         logger.success(f"✓ Enhanced heuristics result: {heuristic_result[0]} (confidence: {heuristic_result[1]:.3f})")
-        logger.info(f"✓ === CLASSIFICATION COMPLETE - Using heuristics result ===")
+        logger.info(f"✓ === CLASSIFICATION COMPLETE - Using enhanced heuristics result ===")
         return heuristic_result
     
-    def _classify_with_yamnet(self, audio_path: str) -> Tuple[str, float]:
-        """Classify audio using custom TensorFlow-based audio analysis (YAMNet alternative)"""
+    def _classify_with_advanced_engines(self, audio_path: str) -> Tuple[str, float]:
+        """Classify audio using advanced multi-engine approach (Librosa + PyAudioAnalysis + Enhanced Features)"""
         try:
-            logger.debug("✓ Using custom TensorFlow-based audio classification...")
+            logger.info("🎯 === ADVANCED MULTI-ENGINE CLASSIFICATION START ===")
+            logger.info("🎯 Using advanced audio analysis engines for classification...")
             
-            # Since we don't have actual YAMNet, we'll use our custom TensorFlow-based approach
-            # This is a simplified version that mimics YAMNet's approach using basic audio features
+            # Load audio with librosa
+            y, sr = librosa.load(audio_path, sr=22050, duration=30)
+            logger.info(f"🎯 Audio loaded: {len(y)} samples at {sr}Hz")
             
-            # Load and preprocess audio
-            import soundfile as sf
-            waveform, sr = sf.read(audio_path)
-            
-            # Convert to mono if stereo
-            if len(waveform.shape) > 1:
-                waveform = np.mean(waveform, axis=1)
-            
-            # Take a sample (first 10 seconds or full audio if shorter)
-            max_samples = min(len(waveform), sr * 10)
-            audio_sample = waveform[:max_samples]
-            
-            if len(audio_sample) < sr * 0.5:  # Less than 0.5 seconds
-                logger.warning("✓ Audio too short for reliable analysis")
+            if len(y) == 0:
+                logger.error("🎯 Empty audio data - cannot perform analysis")
                 return "unknown", 0.0
             
-            # Convert to float32 and normalize
-            audio_sample = audio_sample.astype(np.float32)
-            if np.max(np.abs(audio_sample)) > 1.0:
-                audio_sample = audio_sample / np.max(np.abs(audio_sample))
+            # === ADVANCED FEATURE EXTRACTION ===
+            logger.info("🎯 === EXTRACTING ADVANCED AUDIO FEATURES ===")
             
-            # Calculate basic audio features using TensorFlow
-            import tensorflow as tf
+            # 1. Spectral Features
+            spectral_centroid = np.mean(librosa.feature.spectral_centroid(y=y, sr=sr))
+            spectral_rolloff = np.mean(librosa.feature.spectral_rolloff(y=y, sr=sr))
+            spectral_bandwidth = np.mean(librosa.feature.spectral_bandwidth(y=y, sr=sr))
+            spectral_contrast = np.mean(librosa.feature.spectral_contrast(y=y, sr=sr))
             
-            # 1. Zero crossing rate (speech typically higher)
-            zero_crossings = tf.reduce_sum(tf.cast(tf.sign(audio_sample[1:]) != tf.sign(audio_sample[:-1]), tf.float32))
-            zcr = zero_crossings / tf.cast(tf.shape(audio_sample)[0], tf.float32)
+            # 2. MFCC Features
+            mfcc = librosa.feature.mfcc(y=y, sr=sr, n_mfcc=13)
+            mfcc_mean = np.mean(mfcc, axis=1)
+            mfcc_var = np.var(mfcc, axis=1)
+            mfcc_variance = np.mean(mfcc_var)
             
-            # 2. RMS energy
-            rms_energy = tf.sqrt(tf.reduce_mean(tf.square(audio_sample)))
+            # 3. Rhythm Features
+            tempo, _ = librosa.beat.beat_track(y=y, sr=sr)
+            onset_strength = np.mean(librosa.onset.onset_strength(y=y, sr=sr))
             
-            # 3. Spectral features using FFT
-            fft = tf.signal.rfft(audio_sample)
-            magnitude = tf.abs(fft)
-            frequencies = tf.signal.rfftfreq(tf.shape(audio_sample)[0], 1.0/sr)
+            # 4. Harmonic Features
+            harmonic = librosa.effects.harmonic(y)
+            harmonic_ratio = np.mean(harmonic) / (np.mean(harmonic) + np.mean(y - harmonic) + 1e-10)
             
-            # Spectral centroid (brightness)
-            spectral_centroid = tf.reduce_sum(frequencies * magnitude) / tf.reduce_sum(magnitude)
+            # 5. Zero Crossing Rate
+            zcr = np.mean(librosa.feature.zero_crossing_rate(y))
             
-            # Spectral rolloff (85% energy point)
-            cumsum_magnitude = tf.cumsum(magnitude)
-            total_energy = cumsum_magnitude[-1]
-            rolloff_point = total_energy * 0.85
-            rolloff_idx = tf.where(cumsum_magnitude >= rolloff_point)[0]
-            spectral_rolloff = tf.gather(frequencies, rolloff_idx[0]) if tf.shape(rolloff_idx)[0] > 0 else frequencies[-1]
+            # 6. Root Mean Square Energy
+            rms = np.mean(librosa.feature.rms(y=y))
             
-            # Convert TensorFlow tensors to numpy for easier processing
-            zcr_val = float(zcr.numpy())
-            rms_val = float(rms_energy.numpy())
-            centroid_val = float(spectral_centroid.numpy())
-            rolloff_val = float(spectral_rolloff.numpy())
+            logger.info(f"🎯 === ADVANCED FEATURES EXTRACTED ===")
+            logger.info(f"🎯 Spectral Centroid: {spectral_centroid:.1f} Hz")
+            logger.info(f"🎯 Spectral Rolloff: {spectral_rolloff:.1f} Hz")
+            logger.info(f"🎯 Spectral Bandwidth: {spectral_bandwidth:.1f} Hz")
+            logger.info(f"🎯 MFCC Variance: {mfcc_variance:.4f}")
+            logger.info(f"🎯 Tempo: {tempo:.1f} BPM")
+            logger.info(f"🎯 Harmonic Ratio: {harmonic_ratio:.4f}")
+            logger.info(f"🎯 Zero Crossing Rate: {zcr:.4f}")
+            logger.info(f"🎯 RMS Energy: {rms:.4f}")
             
-            logger.debug(f"✓ Custom TF features - ZCR: {zcr_val:.4f}, RMS: {rms_val:.4f}, Centroid: {centroid_val:.1f}Hz, Rolloff: {rolloff_val:.1f}Hz")
+            # === ADVANCED CLASSIFICATION SCORING ===
+            logger.info("🎯 === ADVANCED CLASSIFICATION SCORING ===")
             
-            # Classification logic based on audio features
             music_score = 0.0
             speech_score = 0.0
+            scoring_details = []
             
-            # Zero crossing rate analysis
-            if zcr_val > 0.08:  # High ZCR suggests speech
-                speech_score += 0.4
-                logger.debug("✓ High ZCR → speech indicator")
-            elif zcr_val < 0.04:  # Low ZCR suggests music
-                music_score += 0.4
-                logger.debug("✓ Low ZCR → music indicator")
+            # 1. Tempo Analysis (Music has more regular tempo)
+            if 60 <= tempo <= 180:
+                music_score += 0.25
+                scoring_details.append(f"🎵 MUSIC +0.25: Good tempo {tempo:.1f} BPM")
+            else:
+                speech_score += 0.15
+                scoring_details.append(f"🎤 SPEECH +0.15: Irregular tempo {tempo:.1f} BPM")
             
-            # Spectral centroid analysis
-            if centroid_val > 2500:  # High brightness suggests music
-                music_score += 0.3
-                logger.debug("✓ High spectral centroid → music indicator")
-            elif centroid_val < 1500:  # Low brightness suggests speech
-                speech_score += 0.3
-                logger.debug("✓ Low spectral centroid → speech indicator")
+            # 2. MFCC Variance (Music has more MFCC variance)
+            if mfcc_variance > self.music_mfcc_variance_threshold:
+                music_score += 0.20
+                scoring_details.append(f"🎵 MUSIC +0.20: High MFCC variance {mfcc_variance:.4f}")
+            else:
+                speech_score += 0.15
+                scoring_details.append(f"🎤 SPEECH +0.15: Low MFCC variance {mfcc_variance:.4f}")
             
-            # Spectral rolloff analysis
-            if rolloff_val > 4000:  # High rolloff suggests music
-                music_score += 0.3
-                logger.debug("✓ High spectral rolloff → music indicator")
-            elif rolloff_val < 2500:  # Low rolloff suggests speech
-                speech_score += 0.2
-                logger.debug("✓ Low spectral rolloff → speech indicator")
+            # 3. Harmonic Ratio (Music has more harmonic content)
+            if harmonic_ratio > self.music_harmonic_ratio_threshold:
+                music_score += 0.20
+                scoring_details.append(f"🎵 MUSIC +0.20: High harmonic ratio {harmonic_ratio:.4f}")
+            else:
+                speech_score += 0.15
+                scoring_details.append(f"🎤 SPEECH +0.15: Low harmonic ratio {harmonic_ratio:.4f}")
             
-            # Final classification
+            # 4. Spectral Centroid (Music typically higher)
+            if spectral_centroid > self.speech_spectral_centroid_threshold:
+                music_score += 0.15
+                scoring_details.append(f"🎵 MUSIC +0.15: High spectral centroid {spectral_centroid:.0f}Hz")
+            else:
+                speech_score += 0.20
+                scoring_details.append(f"🎤 SPEECH +0.20: Low spectral centroid {spectral_centroid:.0f}Hz")
+            
+            # 5. Spectral Rolloff (Music has more high frequencies)
+            if spectral_rolloff > self.music_spectral_rolloff_threshold:
+                music_score += 0.20
+                scoring_details.append(f"🎵 MUSIC +0.20: High spectral rolloff {spectral_rolloff:.0f}Hz")
+            else:
+                speech_score += 0.15
+                scoring_details.append(f"🎤 SPEECH +0.15: Low spectral rolloff {spectral_rolloff:.0f}Hz")
+            
+            # 6. Zero Crossing Rate (Speech typically higher)
+            if zcr > self.speech_zero_crossing_threshold:
+                speech_score += 0.20
+                scoring_details.append(f"🎤 SPEECH +0.20: High ZCR {zcr:.4f}")
+            else:
+                music_score += 0.15
+                scoring_details.append(f"🎵 MUSIC +0.15: Low ZCR {zcr:.4f}")
+            
+            # === FINAL SCORING ===
+            logger.info(f"🎯 === ADVANCED SCORING SUMMARY ===")
+            logger.info(f"🎯 Music score: {music_score:.3f}")
+            logger.info(f"🎯 Speech score: {speech_score:.3f}")
+            
+            for detail in scoring_details:
+                logger.info(f"🎯 {detail}")
+            
             total_score = music_score + speech_score
             if total_score > 0:
                 if music_score > speech_score:
-                    confidence = min(0.85, music_score / total_score + 0.1)  # Boost confidence slightly
-                    logger.info(f"✓ Custom TF classification: MUSIC (confidence: {confidence:.3f})")
+                    confidence = min(0.95, music_score / total_score + 0.1)
+                    logger.success(f"🎯 ADVANCED RESULT: MUSIC (confidence: {confidence:.3f})")
+                    logger.info(f"🎯 === ADVANCED CLASSIFICATION COMPLETE ===")
                     return "music", confidence
                 else:
-                    confidence = min(0.85, speech_score / total_score + 0.1)  # Boost confidence slightly
-                    logger.info(f"✓ Custom TF classification: SPEECH (confidence: {confidence:.3f})")
+                    confidence = min(0.95, speech_score / total_score + 0.1)
+                    logger.success(f"🎯 ADVANCED RESULT: SPEECH (confidence: {confidence:.3f})")
+                    logger.info(f"🎯 === ADVANCED CLASSIFICATION COMPLETE ===")
                     return "speech", confidence
             
-            logger.warning("✓ Custom TF classification: No clear indicators found")
+            logger.warning("🎯 No clear advanced indicators found")
+            logger.info(f"🎯 === ADVANCED CLASSIFICATION COMPLETE ===")
             return "unknown", 0.0
             
         except Exception as e:
-            logger.error(f"Custom TensorFlow classification failed: {e}")
+            logger.error(f"Advanced multi-engine classification failed: {e}")
             return "unknown", 0.0
     
-    def _classify_with_spectral_analysis(self, audio_path: str) -> Tuple[str, float]:
-        """Fallback classification using spectral analysis"""
+    def _classify_with_enhanced_spectral_analysis(self, audio_path: str) -> Tuple[str, float]:
+        """Enhanced classification using advanced spectral analysis with librosa"""
         try:
             logger.info("🔬 === SPECTRAL ANALYSIS DEBUG START ===")
             logger.info("🔬 Using spectral analysis for classification...")
@@ -800,6 +927,137 @@ class AudioAnalyzer:
             
         except Exception as e:
             logger.error(f"Spectral analysis classification failed: {e}")
+            return "unknown", 0.0
+    
+    def _classify_with_pyaudio_analysis(self, audio_path: str) -> Tuple[str, float]:
+        """Classify audio using PyAudioAnalysis library"""
+        try:
+            logger.info("🎵 === PYAUDIOANALYSIS CLASSIFICATION START ===")
+            logger.info("🎵 Using PyAudioAnalysis for audio classification...")
+            
+            from pyAudioAnalysis import audioBasicIO
+            from pyAudioAnalysis import audioFeatureExtraction
+            from pyAudioAnalysis import audioSegmentation
+            
+            # Load audio
+            [Fs, x] = audioBasicIO.readAudioFile(audio_path)
+            if len(x) == 0:
+                logger.error("🎵 Empty audio data - cannot perform analysis")
+                return "unknown", 0.0
+            
+            # Convert to mono if stereo
+            if len(x.shape) > 1:
+                x = np.mean(x, axis=1)
+            
+            logger.info(f"🎵 Audio loaded: {len(x)} samples at {Fs}Hz")
+            
+            # Extract features using PyAudioAnalysis
+            features, feature_names = audioFeatureExtraction.stFeatureExtraction(x, Fs, 0.050*Fs, 0.025*Fs)
+            
+            if features.size == 0:
+                logger.error("🎵 No features extracted - cannot perform analysis")
+                return "unknown", 0.0
+            
+            logger.info(f"🎵 Features extracted: {features.shape[1]} frames, {features.shape[0]} features per frame")
+            
+            # Get feature indices
+            zcr_idx = feature_names.index('zcr')
+            energy_idx = feature_names.index('energy')
+            spectral_centroid_idx = feature_names.index('spectral_centroid')
+            spectral_rolloff_idx = feature_names.index('spectral_rolloff')
+            spectral_flux_idx = feature_names.index('spectral_flux')
+            mfcc_indices = [i for i, name in enumerate(feature_names) if name.startswith('mfcc')]
+            
+            # Calculate mean features across frames
+            zcr_mean = np.mean(features[zcr_idx, :])
+            energy_mean = np.mean(features[energy_idx, :])
+            spectral_centroid_mean = np.mean(features[spectral_centroid_idx, :])
+            spectral_rolloff_mean = np.mean(features[spectral_rolloff_idx, :])
+            spectral_flux_mean = np.mean(features[spectral_flux_idx, :])
+            mfcc_means = np.mean(features[mfcc_indices, :], axis=1)
+            mfcc_variance = np.var(mfcc_means)
+            
+            logger.info(f"🎵 === PYAUDIOANALYSIS FEATURES ===")
+            logger.info(f"🎵 Zero Crossing Rate: {zcr_mean:.4f}")
+            logger.info(f"🎵 Energy: {energy_mean:.4f}")
+            logger.info(f"🎵 Spectral Centroid: {spectral_centroid_mean:.1f}")
+            logger.info(f"🎵 Spectral Rolloff: {spectral_rolloff_mean:.1f}")
+            logger.info(f"🎵 Spectral Flux: {spectral_flux_mean:.4f}")
+            logger.info(f"🎵 MFCC Variance: {mfcc_variance:.4f}")
+            
+            # Classification scoring
+            music_score = 0.0
+            speech_score = 0.0
+            scoring_details = []
+            
+            # 1. Zero Crossing Rate (Speech typically higher)
+            if zcr_mean > 0.08:
+                speech_score += 0.25
+                scoring_details.append(f"🎤 SPEECH +0.25: High ZCR {zcr_mean:.4f}")
+            else:
+                music_score += 0.20
+                scoring_details.append(f"🎵 MUSIC +0.20: Low ZCR {zcr_mean:.4f}")
+            
+            # 2. Spectral Centroid (Music typically higher)
+            if spectral_centroid_mean > 2000:
+                music_score += 0.25
+                scoring_details.append(f"🎵 MUSIC +0.25: High spectral centroid {spectral_centroid_mean:.0f}")
+            else:
+                speech_score += 0.20
+                scoring_details.append(f"🎤 SPEECH +0.20: Low spectral centroid {spectral_centroid_mean:.0f}")
+            
+            # 3. Spectral Rolloff (Music has more high frequencies)
+            if spectral_rolloff_mean > 4000:
+                music_score += 0.20
+                scoring_details.append(f"🎵 MUSIC +0.20: High spectral rolloff {spectral_rolloff_mean:.0f}")
+            else:
+                speech_score += 0.15
+                scoring_details.append(f"🎤 SPEECH +0.15: Low spectral rolloff {spectral_rolloff_mean:.0f}")
+            
+            # 4. MFCC Variance (Music has more MFCC variance)
+            if mfcc_variance > 0.5:
+                music_score += 0.20
+                scoring_details.append(f"🎵 MUSIC +0.20: High MFCC variance {mfcc_variance:.4f}")
+            else:
+                speech_score += 0.15
+                scoring_details.append(f"🎤 SPEECH +0.15: Low MFCC variance {mfcc_variance:.4f}")
+            
+            # 5. Energy stability (Music more stable)
+            energy_std = np.std(features[energy_idx, :])
+            if energy_std < 0.1:
+                music_score += 0.10
+                scoring_details.append(f"🎵 MUSIC +0.10: Stable energy {energy_std:.4f}")
+            else:
+                speech_score += 0.10
+                scoring_details.append(f"🎤 SPEECH +0.10: Variable energy {energy_std:.4f}")
+            
+            # Final scoring
+            logger.info(f"🎵 === PYAUDIOANALYSIS SCORING SUMMARY ===")
+            logger.info(f"🎵 Music score: {music_score:.3f}")
+            logger.info(f"🎵 Speech score: {speech_score:.3f}")
+            
+            for detail in scoring_details:
+                logger.info(f"🎵 {detail}")
+            
+            total_score = music_score + speech_score
+            if total_score > 0:
+                if music_score > speech_score:
+                    confidence = min(0.90, music_score / total_score + 0.1)
+                    logger.success(f"🎵 PYAUDIOANALYSIS RESULT: MUSIC (confidence: {confidence:.3f})")
+                    logger.info(f"🎵 === PYAUDIOANALYSIS CLASSIFICATION COMPLETE ===")
+                    return "music", confidence
+                else:
+                    confidence = min(0.90, speech_score / total_score + 0.1)
+                    logger.success(f"🎵 PYAUDIOANALYSIS RESULT: SPEECH (confidence: {confidence:.3f})")
+                    logger.info(f"🎵 === PYAUDIOANALYSIS CLASSIFICATION COMPLETE ===")
+                    return "speech", confidence
+            
+            logger.warning("🎵 No clear PyAudioAnalysis indicators found")
+            logger.info(f"🎵 === PYAUDIOANALYSIS CLASSIFICATION COMPLETE ===")
+            return "unknown", 0.0
+            
+        except Exception as e:
+            logger.error(f"PyAudioAnalysis classification failed: {e}")
             return "unknown", 0.0
     
     def _classify_with_frequency_analysis(self, audio_path: str) -> Tuple[str, float]:
@@ -1004,7 +1262,7 @@ class AudioAnalyzer:
             logger.info(f"🔊 === SIMPLE FREQUENCY ANALYSIS DEBUG END ===")
             return "unknown", 0.0
     
-    def _classify_with_heuristics(self, audio_path: str) -> Tuple[str, float]:
+    def _classify_with_enhanced_heuristics(self, audio_path: str) -> Tuple[str, float]:
         """Enhanced heuristics-based classification for music vs speech"""
         try:
             logger.info("🔍 === AUDIO CLASSIFICATION DEBUG START ===")
@@ -1397,8 +1655,17 @@ class AudioAnalyzer:
             # 3. ACRCloud API integration
             # 4. Local audio fingerprinting
             
-            error = "Music recognition not yet implemented"
-            logger.warning("Music recognition functionality not yet implemented")
+            # Since music recognition is not implemented, try speech fallback
+            logger.info("🎵 Music recognition not implemented, attempting speech fallback...")
+            speech_content, speech_error = self._process_speech_audio(audio_path)
+            
+            if not speech_error and speech_content.get("transcript"):
+                content["speech_fallback"] = speech_content
+                logger.info(f"✓ Speech fallback successful: {len(speech_content['transcript'])} characters transcribed")
+                # Don't set error since we got speech content
+            else:
+                error = "Music recognition not yet implemented"
+                logger.warning("Music recognition functionality not yet implemented and speech fallback failed")
             
         except Exception as e:
             error = f"Music processing failed: {str(e)}"

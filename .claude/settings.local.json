@@ -3,7 +3,10 @@
     "allow": [
       "Read(//mnt/c/Users/Admin/Pictures/Screenshots/**)",
       "Read(//mnt/d/Projects/nasi-project/**)",
-      "WebSearch"
+      "WebSearch",
+      "Bash(venv/Scripts/python.exe -c \"from pyAudioAnalysis import audioTrainTest, audioSegmentation; print(''pyAudioAnalysis works!'')\")",
+      "Bash(venv/Scripts/pip.exe install:*)",
+      "Bash(venv/Scripts/python.exe -c \"from pyAudioAnalysis import audioTrainTest, audioSegmentation; print(''pyAudioAnalysis works'')\")"
     ],
     "deny": [],
     "ask": []
