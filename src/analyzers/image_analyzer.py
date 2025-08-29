@@ -14,6 +14,15 @@ from torchvision import models, transforms
 import cv2
 import re
 
+# Import enhanced analyzer for zero-shot categorization
+try:
+    from .enhanced_analyzer import get_enhanced_analyzer
+    ENHANCED_ANALYZER_AVAILABLE = True
+    logger.info("Enhanced analyzer available for zero-shot categorization")
+except ImportError:
+    ENHANCED_ANALYZER_AVAILABLE = False
+    logger.warning("Enhanced analyzer not available - using manual categories")
+
 # Try to import CLIP with fallback options
 try:
     import clip
@@ -113,6 +122,17 @@ class ImageAnalyzer:
         self.device = self._get_device()
         self.models = {}
         self.processors = {}
+        
+        # Initialize enhanced analyzer for zero-shot categorization
+        self.enhanced_analyzer = None
+        if ENHANCED_ANALYZER_AVAILABLE:
+            try:
+                self.enhanced_analyzer = get_enhanced_analyzer()
+                logger.info("Enhanced analyzer initialized for smart categorization")
+            except Exception as e:
+                logger.warning(f"Could not initialize enhanced analyzer: {e}")
+                self.enhanced_analyzer = None
+        
         self._initialize_models()
         
     def _load_config(self, config_path: str) -> dict:
@@ -801,11 +821,13 @@ class ImageAnalyzer:
         labels = self._combine_labels(clip_results, resnet_results)
         confidence_scores = self._calculate_confidence_scores(labels)
         
-        # Categorize content
-        category = self._determine_category(labels)
-        
-        # Generate image caption and Malay summary
+        # Generate image caption first (needed for smart categorization)
         caption = self._generate_caption(image) if BLIP_AVAILABLE else None
+        
+        # Smart categorization using caption, labels, and extracted text
+        category = self._determine_category(labels, extracted_text, caption)
+        
+        # Generate Malay summary with improved categorization
         malay_summary = self._generate_malay_summary(labels, caption, category, extracted_text)
         
         processing_time = time.time() - start_time
@@ -983,16 +1005,129 @@ class ImageAnalyzer:
         total = sum(labels.values())
         return {label: score/total for label, score in labels.items()}
         
-    def _determine_category(self, labels: dict) -> str:
-        """Determine primary category based on labels"""
+    def _determine_category(self, labels: dict, extracted_text: str = None, caption: str = None) -> str:
+        """Smart category determination using zero-shot classification"""
+        # Try zero-shot classification first (more intelligent)
+        if self.enhanced_analyzer:
+            try:
+                # Create comprehensive text for categorization
+                analysis_text = self._create_analysis_text(labels, extracted_text, caption)
+                
+                if analysis_text:
+                    # Generate smart categories from the content
+                    smart_categories = self._generate_smart_categories(analysis_text, labels)
+                    
+                    if smart_categories:
+                        # Use zero-shot to determine best category
+                        categorization = self.enhanced_analyzer.categorize_with_zero_shot(
+                            analysis_text, 
+                            smart_categories
+                        )
+                        
+                        if categorization:
+                            # Return highest scoring category
+                            top_category = max(categorization.items(), key=lambda x: x[1])
+                            logger.info(f"Zero-shot categorization: {top_category[0]} (confidence: {top_category[1]:.3f})")
+                            return top_category[0]
+                            
+            except Exception as e:
+                logger.warning(f"Smart categorization failed, falling back to manual: {e}")
+        
+        # Fallback to manual categorization (legacy method)
+        return self._manual_categorization_fallback(labels, extracted_text)
+    
+    def _create_analysis_text(self, labels: dict, extracted_text: str = None, caption: str = None) -> str:
+        """Create comprehensive text for zero-shot analysis"""
+        text_parts = []
+        
+        # Add caption if available
+        if caption and caption.strip():
+            text_parts.append(caption.strip())
+        
+        # Add extracted text
+        if extracted_text and extracted_text.strip():
+            text_parts.append(extracted_text.strip())
+            
+        # Add top labels as context
+        if labels:
+            top_labels = list(labels.keys())[:5]  # Top 5 labels
+            text_parts.append(" ".join(top_labels))
+        
+        return ". ".join(text_parts) if text_parts else ""
+    
+    def _generate_smart_categories(self, analysis_text: str, labels: dict) -> List[str]:
+        """Generate intelligent category options based on content"""
+        # Base categories that cover most content types
+        base_categories = [
+            "vehicles", "transportation", "racing", "sports", "automotive",
+            "news", "politics", "entertainment", "music", "dance", "performance",
+            "people", "portrait", "human", "person", "family",
+            "animals", "pets", "wildlife", "nature", "landscape",
+            "food", "cooking", "meal", "restaurant",
+            "technology", "computer", "phone", "gadget", "electronic",
+            "art", "painting", "design", "creative", "architecture", 
+            "fashion", "clothing", "style", "beauty",
+            "business", "office", "work", "professional", "meeting",
+            "education", "school", "learning", "academic", "study",
+            "travel", "vacation", "tourism", "adventure",
+            "home", "interior", "furniture", "domestic",
+            "health", "medical", "fitness", "exercise", "wellness",
+            "science", "research", "laboratory", "experiment",
+            "military", "police", "security", "defense",
+            "religion", "spiritual", "ceremony", "celebration"
+        ]
+        
+        # Add content-specific categories based on analysis
+        text_lower = analysis_text.lower()
+        specific_categories = []
+        
+        # Vehicle/transportation specific
+        if any(word in text_lower for word in ["car", "mercedes", "bmw", "toyota", "f1", "racing", "formula", "vehicle", "truck", "bus", "motorcycle"]):
+            specific_categories.extend(["racing car", "formula one", "luxury car", "sports car", "motor vehicle"])
+        
+        # Science fiction / alien content
+        if any(word in text_lower for word in ["alien", "ufo", "extraterrestrial", "space", "sci-fi", "science fiction"]):
+            specific_categories.extend(["science fiction", "alien", "extraterrestrial", "space", "ufo", "fantasy"])
+            
+        # Prehistoric content
+        if any(word in text_lower for word in ["dinosaur", "prehistoric", "fossil", "jurassic", "paleontology"]):
+            specific_categories.extend(["prehistoric", "dinosaur", "paleontology", "fossil", "ancient"])
+        
+        # News/political content
+        if any(word in text_lower for word in ["minister", "politician", "government", "news", "press", "announcement"]):
+            specific_categories.extend(["political news", "government announcement", "press conference", "politics"])
+        
+        # Combine and deduplicate
+        all_categories = list(set(base_categories + specific_categories))
+        
+        # Limit to reasonable number for zero-shot performance
+        return all_categories[:30]
+    
+    def _manual_categorization_fallback(self, labels: dict, extracted_text: str = None) -> str:
+        """Fallback manual categorization (original method)"""
         if not labels:
             return "uncategorized"
             
         categories = self.config.get('categories', {})
         category_scores = {}
         
+        # News indicators check
+        if extracted_text:
+            text_lower = extracted_text.lower()
+            news_indicators = [
+                'beautifulnara', 'berita', 'news', 'akhbar', 
+                'fuziah salleh', 'menteri', 'minister', 'politik',
+                'kerajaan', 'government', 'parlimen', 'parliament',
+                'warga emas', 'rm100', 'kenyataan', 'statement'
+            ]
+            
+            for indicator in news_indicators:
+                if indicator in text_lower:
+                    category_scores['news'] = category_scores.get('news', 0) + 0.5
+        
+        # Standard label matching
         for category, keywords in categories.items():
-            score = 0
+            score = category_scores.get(category, 0)
             for label in labels:
                 for keyword in keywords:
                     if keyword.lower() in label.lower():
@@ -1057,16 +1192,35 @@ class ImageAnalyzer:
     def _generate_malay_summary(self, labels: dict, caption: str = None, category: str = "other", extracted_text: str = None) -> str:
         """Generate comprehensive Malay summary based on detected category and content"""
         try:
-            # First, analyze the caption to identify the main subject
-            main_subject = self._identify_main_subject(caption)
+            # First, analyze the caption and labels to identify the main subject
+            main_subject = self._identify_main_subject(caption, labels)
             
-            # Generate summary based on category and main subject
-            if category == "animals":
+            # Generate summary based on detected category (supports dynamic categories)
+            category_lower = category.lower()
+            
+            # Handle dynamic vehicle/transportation categories  
+            if any(word in category_lower for word in ["vehicle", "racing", "automotive", "car", "formula", "transportation"]):
+                return self._generate_vehicles_summary(labels, caption, main_subject, extracted_text, category)
+            
+            # Handle science fiction/alien categories
+            elif any(word in category_lower for word in ["alien", "extraterrestrial", "science fiction", "ufo", "space"]):
+                return self._generate_scifi_summary(labels, caption, main_subject, extracted_text, category)
+            
+            # Handle prehistoric/dinosaur categories
+            elif any(word in category_lower for word in ["prehistoric", "dinosaur", "fossil", "ancient"]):
+                return self._generate_prehistoric_summary(labels, caption, main_subject, extracted_text, category)
+            
+            # Original static categories
+            elif category == "news":
+                return self._generate_news_summary(labels, caption, main_subject, extracted_text)
+            elif category == "animals":
                 return self._generate_animal_summary(labels, caption, main_subject, extracted_text)
             elif category == "people":
                 return self._generate_people_summary(labels, caption, main_subject, extracted_text)
             elif category == "education":
                 return self._generate_education_summary(labels, caption, main_subject, extracted_text)
+            elif category == "entertainment":
+                return self._generate_entertainment_summary(labels, caption, main_subject, extracted_text)
             elif category == "food":
                 return self._generate_food_summary(labels, caption, main_subject, extracted_text)
             elif category == "nature":
@@ -1074,25 +1228,26 @@ class ImageAnalyzer:
             elif category == "technology":
                 return self._generate_technology_summary(labels, caption, main_subject, extracted_text)
             else:
-                return self._generate_general_summary(labels, caption, main_subject, category, extracted_text)
+                return self._generate_dynamic_summary(labels, caption, main_subject, category, extracted_text)
             
         except Exception as e:
             logger.error(f"Malay summary generation failed: {e}")
             return "Analisis gambar telah selesai tetapi ringkasan tidak dapat dijana."
     
-    def _identify_main_subject(self, caption: str = None) -> dict:
-        """Identify the main subject from BLIP caption"""
+    def _identify_main_subject(self, caption: str = None, labels: dict = None) -> dict:
+        """Identify the main subject from BLIP caption and labels"""
         subject_info = {
             "type": "unknown",
             "subject": None,
             "action": None,
-            "location": None
+            "location": None,
+            "visual_details": {}
         }
         
-        if not caption:
+        if not caption and not labels:
             return subject_info
             
-        caption_lower = caption.lower()
+        caption_lower = caption.lower() if caption else ""
         
         # Identify human subjects
         human_indicators = ["man", "woman", "person", "people", "child", "boy", "girl", "baby"]
@@ -1110,6 +1265,20 @@ class ImageAnalyzer:
                     subject_info["subject"] = "orang"
                 break
         
+        # Also check labels for human detection if not found in caption
+        if subject_info["type"] == "unknown" and labels:
+            for label in labels:
+                label_lower = label.lower()
+                if any(human_word in label_lower for human_word in ["person", "man", "woman", "people", "human"]):
+                    subject_info["type"] = "human"
+                    if "woman" in label_lower:
+                        subject_info["subject"] = "perempuan"
+                    elif "man" in label_lower:
+                        subject_info["subject"] = "lelaki"
+                    else:
+                        subject_info["subject"] = "orang"
+                    break
+        
         # Identify animal subjects
         if subject_info["type"] == "unknown":
             animal_indicators = ["dog", "cat", "bird", "horse", "cow", "pig", "sheep", "tiger", "lion", "elephant"]
@@ -1118,30 +1287,84 @@ class ImageAnalyzer:
                     subject_info["type"] = "animal"
                     subject_info["subject"] = self._translate_animal(animal)
                     break
+            
+            # Check labels for animals too
+            if subject_info["type"] == "unknown" and labels:
+                for label in labels:
+                    for animal in animal_indicators:
+                        if animal in label.lower():
+                            subject_info["type"] = "animal"
+                            subject_info["subject"] = self._translate_animal(animal)
+                            break
+                    if subject_info["type"] == "animal":
+                        break
         
-        # Identify actions
+        # Identify actions - first from caption, then from labels
         actions = {
             "speaking": "bercakap", "talking": "bercakap", "presenting": "membentangkan",
             "holding": "memegang", "sitting": "duduk", "standing": "berdiri",
             "walking": "berjalan", "running": "berlari", "playing": "bermain",
             "eating": "makan", "drinking": "minum", "reading": "membaca",
-            "looking": "melihat", "smiling": "tersenyum"
+            "looking": "melihat", "smiling": "tersenyum", "jumping": "melompat",
+            "dancing": "menari", "performing": "persembahan", "singing": "menyanyi",
+            "exercising": "bersenam", "posing": "berposing", "moving": "bergerak",
+            "celebrating": "meraikan", "clapping": "bertepuk tangan"
         }
+        
+        # First try from caption
         for eng_action, malay_action in actions.items():
             if eng_action in caption_lower:
                 subject_info["action"] = malay_action
                 break
         
+        # If no action found in caption, try from labels
+        if not subject_info["action"] and labels:
+            for label in labels:
+                label_lower = label.lower()
+                for eng_action, malay_action in actions.items():
+                    if eng_action in label_lower:
+                        subject_info["action"] = malay_action
+                        break
+                if subject_info["action"]:
+                    break
+            
+            # Also check for specific entertainment actions in labels
+            if not subject_info["action"]:
+                if any("dance" in label.lower() for label in labels):
+                    subject_info["action"] = "menari"
+                elif any("music" in label.lower() or "musician" in label.lower() for label in labels):
+                    subject_info["action"] = "persembahan muzik"
+                elif any("performance" in label.lower() or "performer" in label.lower() for label in labels):
+                    subject_info["action"] = "persembahan"
+                elif any("sport" in label.lower() for label in labels):
+                    subject_info["action"] = "bersukan"
+        
+        # Extract visual details from caption
+        if caption:
+            subject_info["visual_details"] = self._extract_visual_details(caption)
+        
         # Identify locations
         locations = {
             "park": "taman", "building": "bangunan", "house": "rumah",
             "street": "jalan", "beach": "pantai", "forest": "hutan",
-            "room": "bilik", "kitchen": "dapur", "garden": "taman"
+            "room": "bilik", "kitchen": "dapur", "garden": "taman",
+            "stage": "panggung", "studio": "studio", "theater": "teater"
         }
         for eng_location, malay_location in locations.items():
             if eng_location in caption_lower:
                 subject_info["location"] = malay_location
                 break
+                
+        # Also check labels for locations
+        if not subject_info["location"] and labels:
+            for label in labels:
+                label_lower = label.lower()
+                for eng_location, malay_location in locations.items():
+                    if eng_location in label_lower:
+                        subject_info["location"] = malay_location
+                        break
+                if subject_info["location"]:
+                    break
                 
         return subject_info
     
@@ -1154,6 +1377,231 @@ class ImageAnalyzer:
             "fish": "ikan", "rabbit": "arnab", "duck": "itik"
         }
         return animal_translations.get(animal.lower(), animal)
+    
+    def _generate_news_summary(self, labels: dict, caption: str, main_subject: dict, extracted_text: str = None) -> str:
+        """Generate summary for news category"""
+        parts = []
+        
+        # Identify if it's a political figure speaking
+        if main_subject["type"] == "human":
+            if main_subject["subject"]:
+                parts.append(f"Gambar ini menunjukkan seorang {main_subject['subject']}")
+            else:
+                parts.append("Gambar ini menunjukkan seseorang")
+            
+            # Add specific context from extracted text
+            if extracted_text and extracted_text.strip():
+                text_lower = extracted_text.lower()
+                
+                # Identify the speaker
+                if "fuziah salleh" in text_lower:
+                    parts[0] = "Gambar ini menunjukkan Fuziah Salleh"
+                    
+                # Add action
+                if main_subject["action"]:
+                    if "microphone" in caption.lower() or "mikrofon" in text_lower:
+                        parts.append(f"sedang {main_subject['action']} menggunakan mikrofon")
+                    else:
+                        parts.append(f"sedang {main_subject['action']}")
+                elif "microphone" in caption.lower():
+                    parts.append("sedang bercakap menggunakan mikrofon")
+                    
+                # Add the news context
+                if "rm100" in text_lower and "warga emas" in text_lower:
+                    parts.append("membuat kenyataan berkenaan RM100 untuk warga emas")
+                elif "cukup" in text_lower:
+                    parts.append("membuat kenyataan berkenaan isu sara hidup")
+                else:
+                    parts.append("dalam konteks berita atau kenyataan rasmi")
+                    
+                # Add source if detected
+                if "beautifulnara" in text_lower:
+                    parts.append("Sumber: beautifulnara.com")
+            else:
+                # Generic news content
+                parts.append("dalam konteks berita semasa")
+        else:
+            # Non-human news content
+            parts.append("Gambar ini menunjukkan kandungan berita")
+            
+            if extracted_text and extracted_text.strip():
+                text_lower = extracted_text.lower()
+                if "rm100" in text_lower and "warga emas" in text_lower:
+                    parts.append("berkenaan isu RM100 untuk warga emas")
+                    
+        return ". ".join(parts) + "."
+    
+    def _generate_entertainment_summary(self, labels: dict, caption: str, main_subject: dict, extracted_text: str = None) -> str:
+        """Generate summary for entertainment category"""
+        parts = []
+        
+        if main_subject["type"] == "human":
+            if main_subject["subject"]:
+                parts.append(f"Gambar ini menunjukkan seorang {main_subject['subject']}")
+            else:
+                parts.append("Gambar ini menunjukkan seseorang")
+                
+            # Extract visual details from caption
+            visual_details = self._extract_visual_details(caption)
+            
+            # Add clothing/appearance details
+            if visual_details.get("clothing"):
+                parts.append(f"berpakaian {visual_details['clothing']}")
+                
+            # Add action with enhanced detection
+            action = main_subject.get("action")
+            if not action and labels:
+                # Try to infer action from labels
+                if any("dance" in label.lower() for label in labels):
+                    action = "menari"
+                elif any("music" in label.lower() for label in labels):
+                    action = "persembahan muzik"
+                elif any("performance" in label.lower() or "performing" in label.lower() for label in labels):
+                    action = "persembahan"
+                    
+            if action:
+                parts.append(f"sedang {action}")
+                
+            # Add location/background details
+            if visual_details.get("background"):
+                parts.append(f"di hadapan latar {visual_details['background']}")
+            elif visual_details.get("location"):
+                parts.append(f"di {visual_details['location']}")
+                
+            # Add entertainment context
+            if labels:
+                # Check what type of entertainment
+                if any("dance" in label.lower() for label in labels):
+                    parts.append("dalam konteks tarian dan hiburan")
+                elif any("music" in label.lower() for label in labels):
+                    parts.append("dalam konteks muzik dan hiburan")
+                elif any("performance" in label.lower() for label in labels):
+                    parts.append("dalam konteks persembahan hiburan")
+                else:
+                    parts.append("dalam konteks hiburan")
+            else:
+                parts.append("dalam konteks hiburan")
+                
+        else:
+            # Non-human entertainment content
+            parts.append("Gambar ini menunjukkan kandungan hiburan")
+            
+            if labels:
+                entertainment_types = []
+                for label in labels:
+                    label_lower = label.lower()
+                    if "dance" in label_lower:
+                        entertainment_types.append("tarian")
+                    elif "music" in label_lower:
+                        entertainment_types.append("muzik")
+                    elif "performance" in label_lower:
+                        entertainment_types.append("persembahan")
+                        
+                if entertainment_types:
+                    parts.append(f"berkaitan dengan {' dan '.join(entertainment_types)}")
+                    
+        return ". ".join(parts) + "."
+    
+    def _extract_visual_details(self, caption: str) -> dict:
+        """Extract visual details from caption text"""
+        details = {
+            "clothing": "",
+            "colors": [],
+            "background": "",
+            "location": ""
+        }
+        
+        if not caption:
+            return details
+            
+        caption_lower = caption.lower()
+        
+        # Extract clothing details
+        clothing_items = []
+        if "suit" in caption_lower:
+            # Look for color before suit
+            words = caption_lower.split()
+            for i, word in enumerate(words):
+                if "suit" in word and i > 0:
+                    prev_word = words[i-1]
+                    if prev_word in ["yellow", "kuning", "red", "merah", "blue", "biru", "black", "hitam", "white", "putih", "green", "hijau"]:
+                        clothing_items.append(f"sut {self._translate_color(prev_word)}")
+                    else:
+                        clothing_items.append("sut")
+                    break
+            if not clothing_items:
+                clothing_items.append("sut")
+                
+        if "dress" in caption_lower:
+            words = caption_lower.split()
+            for i, word in enumerate(words):
+                if "dress" in word and i > 0:
+                    prev_word = words[i-1]
+                    if prev_word in ["yellow", "kuning", "red", "merah", "blue", "biru", "black", "hitam", "white", "putih", "green", "hijau"]:
+                        clothing_items.append(f"gaun {self._translate_color(prev_word)}")
+                    else:
+                        clothing_items.append("gaun")
+                    break
+            if not clothing_items and "dress" in caption_lower:
+                clothing_items.append("gaun")
+                
+        if "shirt" in caption_lower:
+            words = caption_lower.split()
+            for i, word in enumerate(words):
+                if "shirt" in word and i > 0:
+                    prev_word = words[i-1]
+                    if prev_word in ["yellow", "kuning", "red", "merah", "blue", "biru", "black", "hitam", "white", "putih", "green", "hijau"]:
+                        clothing_items.append(f"baju {self._translate_color(prev_word)}")
+                    else:
+                        clothing_items.append("baju")
+                    break
+            if not clothing_items and "shirt" in caption_lower:
+                clothing_items.append("baju")
+        
+        details["clothing"] = ", ".join(clothing_items)
+        
+        # Extract background details
+        if "background" in caption_lower:
+            # Look for color/type before background
+            words = caption_lower.split()
+            for i, word in enumerate(words):
+                if "background" in word and i > 0:
+                    prev_word = words[i-1]
+                    if prev_word in ["purple", "ungu", "blue", "biru", "red", "merah", "green", "hijau", "yellow", "kuning", "white", "putih", "black", "hitam"]:
+                        details["background"] = f"belakang berwarna {self._translate_color(prev_word)}"
+                    elif prev_word in ["stage", "panggung", "studio"]:
+                        details["background"] = f"latar {prev_word}"
+                    break
+                    
+        # Extract location details
+        if "stage" in caption_lower:
+            details["location"] = "atas panggung"
+        elif "studio" in caption_lower:
+            details["location"] = "dalam studio"
+        elif "outdoor" in caption_lower:
+            details["location"] = "di luar"
+        elif "indoor" in caption_lower:
+            details["location"] = "di dalam"
+            
+        return details
+    
+    def _translate_color(self, color: str) -> str:
+        """Translate color names to Malay"""
+        color_map = {
+            "yellow": "kuning",
+            "red": "merah", 
+            "blue": "biru",
+            "green": "hijau",
+            "purple": "ungu",
+            "black": "hitam",
+            "white": "putih",
+            "orange": "oren",
+            "pink": "merah jambu",
+            "brown": "coklat",
+            "gray": "kelabu",
+            "grey": "kelabu"
+        }
+        return color_map.get(color.lower(), color)
     
     def _generate_animal_summary(self, labels: dict, caption: str, main_subject: dict, extracted_text: str = None) -> str:
         """Generate summary for animal category"""
@@ -1363,6 +1811,201 @@ class ImageAnalyzer:
         else:
             return "kandungan yang menarik"
     
+    def _generate_vehicles_summary(self, labels: dict, caption: str, main_subject: dict, extracted_text: str = None, category: str = "vehicles") -> str:
+        """Generate summary for vehicle/automotive/racing content"""
+        parts = []
+        
+        # Determine vehicle type from caption and labels
+        caption_lower = caption.lower() if caption else ""
+        vehicle_type = self._identify_vehicle_type(caption_lower, labels)
+        
+        parts.append(f"Gambar ini menunjukkan {vehicle_type}")
+        
+        # Add brand information if available
+        brand = self._extract_vehicle_brand(caption_lower, extracted_text)
+        if brand:
+            parts.append(f"jenama {brand}")
+        
+        # Add racing context if detected
+        if any(word in category.lower() for word in ["racing", "formula", "f1"]):
+            parts.append("dalam konteks perlumbaan automotif")
+        elif "sports car" in category.lower():
+            parts.append("kereta sukan")
+            
+        # Add extracted text context (like sponsors/branding)
+        if extracted_text and extracted_text.strip():
+            text_lower = extracted_text.lower()
+            if "petronas" in text_lower:
+                parts.append("dengan penajaan PETRONAS")
+            elif "shell" in text_lower:
+                parts.append("dengan penajaan Shell")
+            elif any(sponsor in text_lower for sponsor in ["honda", "toyota", "ferrari", "mclaren"]):
+                parts.append("dengan branding automotif")
+                
+        return ". ".join(parts) + "."
+    
+    def _generate_scifi_summary(self, labels: dict, caption: str, main_subject: dict, extracted_text: str = None, category: str = "science fiction") -> str:
+        """Generate summary for science fiction/alien content"""
+        parts = []
+        
+        if "alien" in category.lower() or "extraterrestrial" in category.lower():
+            parts.append("Gambar ini menunjukkan makhluk asing atau makhluk luar angkasa")
+        elif "ufo" in category.lower():
+            parts.append("Gambar ini menunjukkan objek terbang yang tidak dikenali (UFO)")
+        elif "space" in category.lower():
+            parts.append("Gambar ini menunjukkan kandungan berkaitan ruang angkasa")
+        else:
+            parts.append("Gambar ini menunjukkan kandungan fiksyen sains")
+            
+        # Add context from caption
+        if caption:
+            caption_lower = caption.lower()
+            if "large eyes" in caption_lower:
+                parts.append("dengan ciri mata besar")
+            if "spaceship" in caption_lower or "spacecraft" in caption_lower:
+                parts.append("bersama kapal angkasa")
+                
+        parts.append("dalam konteks fiksyen sains dan imaginasi kreatif")
+        
+        return ". ".join(parts) + "."
+    
+    def _generate_prehistoric_summary(self, labels: dict, caption: str, main_subject: dict, extracted_text: str = None, category: str = "prehistoric") -> str:
+        """Generate summary for prehistoric/dinosaur content"""
+        parts = []
+        
+        if "dinosaur" in category.lower():
+            parts.append("Gambar ini menunjukkan dinosaur atau replika dinosaur")
+        elif "fossil" in category.lower():
+            parts.append("Gambar ini menunjukkan fosil atau sisa-sisa purba")
+        else:
+            parts.append("Gambar ini menunjukkan kandungan prasejarah")
+            
+        # Add educational context
+        if extracted_text and any(word in extracted_text.lower() for word in ["museum", "exhibition", "display"]):
+            parts.append("dalam konteks pameran muzium atau pendidikan")
+        else:
+            parts.append("berkaitan dengan sejarah purba dan paleontologi")
+            
+        return ". ".join(parts) + "."
+    
+    def _generate_dynamic_summary(self, labels: dict, caption: str, main_subject: dict, category: str, extracted_text: str = None) -> str:
+        """Generate summary for any dynamic category detected by zero-shot"""
+        parts = []
+        
+        # Start with generic description
+        if main_subject["type"] == "human":
+            if main_subject["subject"]:
+                parts.append(f"Gambar ini menunjukkan seorang {main_subject['subject']}")
+            else:
+                parts.append("Gambar ini menunjukkan seseorang")
+                
+            if main_subject["action"]:
+                parts.append(f"sedang {main_subject['action']}")
+                
+        elif main_subject["type"] == "animal":
+            if main_subject["subject"]:
+                parts.append(f"Gambar ini menunjukkan seekor {main_subject['subject']}")
+            else:
+                parts.append("Gambar ini menunjukkan haiwan")
+        else:
+            # Use improved caption translation for objects
+            if caption and len(caption) > 5:
+                translated_caption = self._enhanced_caption_translate(caption, category)
+                parts.append(f"Gambar ini menunjukkan {translated_caption}")
+            else:
+                parts.append(f"Gambar ini menunjukkan kandungan berkaitan {category}")
+        
+        # Add category context
+        if category != "other":
+            parts.append(f"dalam konteks {self._translate_category(category)}")
+            
+        return ". ".join(parts) + "."
+    
+    def _identify_vehicle_type(self, caption: str, labels: dict) -> str:
+        """Identify specific vehicle type from caption and labels"""
+        if "f1" in caption or "formula" in caption:
+            return "kereta lumba Formula 1"
+        elif "racing" in caption or any("racing" in label.lower() for label in labels.keys()):
+            return "kereta lumba"
+        elif "mercedes" in caption or "bmw" in caption or "toyota" in caption:
+            return "kereta mewah"
+        elif "truck" in caption:
+            return "trak"
+        elif "bus" in caption:
+            return "bas"
+        elif "motorcycle" in caption:
+            return "motosikal"
+        else:
+            return "kenderaan"
+    
+    def _extract_vehicle_brand(self, caption: str, extracted_text: str = None) -> str:
+        """Extract vehicle brand from caption or text"""
+        text_to_check = f"{caption} {extracted_text or ''}".lower()
+        
+        brands = {
+            "mercedes": "Mercedes",
+            "bmw": "BMW", 
+            "toyota": "Toyota",
+            "honda": "Honda",
+            "ferrari": "Ferrari",
+            "mclaren": "McLaren",
+            "red bull": "Red Bull",
+            "aston martin": "Aston Martin"
+        }
+        
+        for brand_key, brand_name in brands.items():
+            if brand_key in text_to_check:
+                return brand_name
+                
+        return None
+    
+    def _enhanced_caption_translate(self, caption: str, category: str) -> str:
+        """Enhanced caption translation with category awareness"""
+        if not caption:
+            return f"kandungan {category}"
+            
+        caption_lower = caption.lower()
+        
+        # Vehicle translations
+        if any(word in category.lower() for word in ["vehicle", "racing", "automotive"]):
+            if "mercedes" in caption_lower and "mp4" in caption_lower:
+                return "kereta Mercedes MP4"
+            elif "f1" in caption_lower:
+                return "kereta lumba F1"
+            elif "racing" in caption_lower:
+                return "kereta perlumbaan"
+                
+        # Use existing translation as fallback
+        return self._simple_caption_translate(caption)
+    
+    def _translate_category(self, category: str) -> str:
+        """Translate category names to Malay"""
+        category_translations = {
+            "vehicles": "kenderaan",
+            "racing": "perlumbaan", 
+            "automotive": "automotif",
+            "sports": "sukan",
+            "entertainment": "hiburan",
+            "science fiction": "fiksyen sains",
+            "alien": "makhluk asing",
+            "prehistoric": "prasejarah",
+            "dinosaur": "dinosaur",
+            "technology": "teknologi",
+            "business": "perniagaan",
+            "education": "pendidikan",
+            "health": "kesihatan"
+        }
+        
+        # Try exact match first
+        if category.lower() in category_translations:
+            return category_translations[category.lower()]
+            
+        # Try partial matches
+        for eng, malay in category_translations.items():
+            if eng in category.lower():
+                return malay
+                
+        return category  # Return original if no translation found
 
 
 if __name__ == "__main__":

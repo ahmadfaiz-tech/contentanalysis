@@ -10,6 +10,11 @@ import tempfile
 from typing import List, Optional, Dict, Any
 from pathlib import Path
 
+# Fix multiprocessing issues with SQLAlchemy on Windows
+if not os.environ.get('SQLALCHEMY_SILENCE_UBER_WARNING'):
+    os.environ['SQLALCHEMY_SILENCE_UBER_WARNING'] = '1'
+    os.environ.setdefault('SQLALCHEMY_WARN_20', '0')
+
 from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks, Query, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -225,8 +230,8 @@ async def analyze_image(
             processing_time=results.get("processing_time", 0.0)
         )
         
-        # Clean up temp file
-        background_tasks.add_task(cleanup_temp_file, tmp_file_path)
+        # Clean up temp file with delay to allow processes to release handles
+        background_tasks.add_task(delayed_cleanup_temp_file, tmp_file_path, 2.0)
         
         processing_time = time.time() - start_time
         
@@ -305,8 +310,8 @@ async def analyze_video(
             processing_time=results.get("processing_time", 0.0)
         )
         
-        # Clean up temp file
-        background_tasks.add_task(cleanup_temp_file, tmp_file_path)
+        # Clean up temp file with delay to allow processes to release handles
+        background_tasks.add_task(delayed_cleanup_temp_file, tmp_file_path, 2.0)
         
         processing_time = time.time() - start_time
         
@@ -399,8 +404,8 @@ async def analyze_audio(
             processing_time=results.get("processing_time", 0.0)
         )
         
-        # Clean up temp file
-        background_tasks.add_task(cleanup_temp_file, tmp_file_path)
+        # Clean up temp file with delay to allow processes to release handles
+        background_tasks.add_task(delayed_cleanup_temp_file, tmp_file_path, 2.0)
         
         processing_time = time.time() - start_time
         
@@ -644,12 +649,43 @@ async def delete_content(
 
 # Utility functions
 async def cleanup_temp_file(file_path: str):
-    """Clean up temporary file"""
-    try:
-        if os.path.exists(file_path):
-            os.unlink(file_path)
-    except Exception as e:
-        logger.error(f"Failed to cleanup temp file {file_path}: {e}")
+    """Clean up temporary file with retry logic for Windows"""
+    import asyncio
+    max_attempts = 5
+    delay = 0.5
+    
+    for attempt in range(max_attempts):
+        try:
+            if os.path.exists(file_path):
+                os.unlink(file_path)
+                logger.debug(f"Successfully cleaned up temp file: {file_path}")
+                return
+            else:
+                # File doesn't exist, consider it cleaned up
+                return
+        except PermissionError as e:
+            if attempt < max_attempts - 1:
+                logger.debug(f"File still in use, retrying cleanup in {delay}s (attempt {attempt + 1}/{max_attempts})")
+                await asyncio.sleep(delay)
+                delay *= 2  # Exponential backoff
+                continue
+            else:
+                logger.warning(f"Could not cleanup temp file {file_path} after {max_attempts} attempts: {e}")
+                return
+        except Exception as e:
+            logger.error(f"Failed to cleanup temp file {file_path}: {e}")
+            return
+
+
+async def delayed_cleanup_temp_file(file_path: str, delay: float = 2.0):
+    """Clean up temporary file with initial delay to allow processes to release handles"""
+    import asyncio
+    
+    # Wait before attempting cleanup
+    await asyncio.sleep(delay)
+    
+    # Use the regular cleanup function which has retry logic
+    await cleanup_temp_file(file_path)
 
 
 async def process_batch_files(batch_id: int, file_paths: List[str], priority: int):

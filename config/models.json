@@ -26,6 +26,7 @@
         "mixed_precision": false
     },
     "categories": {
+        "news": ["news", "politik", "politics", "politician", "government", "parliament", "minister", "election", "policy", "announcement", "press", "statement", "controversy", "debate", "current affairs", "breaking news", "headline", "report", "journalism", "media", "conference", "speech", "official", "public", "national", "international", "berita", "akhbar", "menteri", "kerajaan", "parlimen", "dasar", "pengumuman", "kenyataan"],
         "animals": ["cat", "dog", "bird", "fish", "horse", "elephant", "lion", "tiger", "animal", "pet", "wildlife"],
         "people": ["person", "man", "woman", "child", "crowd", "athlete", "dancer", "face", "portrait", "human"],
         "food": ["pizza", "burger", "salad", "cake", "coffee", "fruit", "vegetable", "meal", "cooking", "kitchen"],
@@ -47,11 +48,19 @@
     "ollama": {
         "enabled": true,
         "model": "llama3.1:8b",
-        "fallback_models": ["llama3.1:7b", "qwen2.5:7b", "gemma2:9b"],
+        "speed_optimized_models": ["llama3.1:8b", "qwen2.5:7b", "mistral:7b", "phi3:3.8b"],
+        "fallback_models": ["qwen2.5:14b", "llama3.1:70b", "qwen2.5:32b", "mistral-large:22b"],
         "host": "http://localhost:11434",
         "temperature": 0.3,
-        "max_tokens": 500,
-        "timeout": 30
+        "max_tokens": 1000,
+        "timeout": 30,
+        "performance": {
+            "prioritize_speed": true,
+            "use_gpu": true,
+            "max_memory_gb": 8,
+            "context_length": 4096,
+            "num_predict": 512
+        }
     },
     "custom_labels": [
         "people having fun",
@@ -190,6 +199,22 @@
         "a video of someone gesturing",
         "a talking head video",
         "a video with human subjects",
-        "a person-centered video content"
+        "a person-centered video content",
+        "a video of news content",
+        "a video of political discussion",
+        "a press conference video",
+        "a news interview",
+        "a political statement",
+        "current affairs content",
+        "breaking news video",
+        "a news report",
+        "a political speech",
+        "a government announcement",
+        "a news broadcast",
+        "a journalist reporting",
+        "a news anchor presenting",
+        "political debate content",
+        "news media content",
+        "official statement video"
     ]
 }

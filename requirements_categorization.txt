@@ -1,0 +1,123 @@
+# Enhanced Categorization Dependencies
+# These are additional requirements for better content categorization
+
+# Zero-shot Classification
+sentence-transformers>=2.2.0
+transformers>=4.30.0  # Already in main requirements
+
+# Malaysian Language Support
+malaya>=5.0
+herpetologist>=0.0.9  # For Malay language processing
+
+# News & Media Analysis
+newspaper3k>=0.2.8
+goose3>=3.1.11  # Alternative news extraction
+mediainfo>=0.0.7
+
+# Scene Detection & Recognition
+timm>=0.9.0  # For Places365 and other vision models
+torchvision>=0.15.0  # Already in main requirements
+
+# Face Recognition for Public Figures
+face-recognition>=1.3.0
+dlib>=19.24.0
+
+# Logo & Watermark Detection
+opencv-contrib-python>=4.8.0
+
+# Text Analysis Enhancement
+spacy>=3.6.0
+textblob>=0.17.1
+langdetect>=1.0.9
+
+# Malaysian News Sources Detection
+beautifulsoup4>=4.12.0
+lxml>=4.9.0
+
+# Multi-label Classification
+scikit-multilearn>=0.2.0
+
+# Optional: Better OCR for Malay text
+# tesseract-ocr-msa  # Malay language pack for Tesseract
+
+# API Clients (optional)
+# google-cloud-vision>=3.4.0
+# azure-cognitiveservices-vision-computervision>=0.9.0
+# clarifai-grpc>=9.8.0
+
+# ============================================
+# ADDITIONAL COMPREHENSIVE CATEGORIZATION
+# ============================================
+
+# Multi-Language Support (Additional)
+polyglot>=16.7.4
+googletrans>=4.0.0rc1
+deep-translator>=1.11.0
+jieba>=0.42.1  # Chinese
+pythainlp>=4.0.0  # Thai
+
+# Advanced Object Detection
+detectron2>=0.6
+yolov5>=7.0.0
+
+# Person & Emotion Analysis
+deepface>=0.0.79  # Age, gender, emotion detection
+insightface>=0.7.3
+mediapipe>=0.10.0
+
+# Activity Recognition
+pytorchvideo>=0.1.5
+
+# Fashion Detection
+fashion-clip>=0.1.0
+
+# Document Classification
+pdf2image>=1.16.0
+pdfplumber>=0.10.0
+doctr>=0.6.0
+
+# NSFW/Content Moderation
+nudenet>=2.0.9
+detoxify>=0.5.0
+
+# Video Scene Analysis
+scenedetect>=0.6.0
+
+# Music & Audio Genre
+essentia>=2.1b6
+music21>=9.1.0
+
+# Advanced NLP
+nltk>=3.8.0
+gensim>=4.3.0
+vaderSentiment>=3.3.2
+bertopic>=0.15.0
+
+# Art Style Detection
+colorthief>=0.2.1
+webcolors>=1.13
+
+# Social Media Analysis
+tweepy>=4.14.0
+
+# E-commerce & Product
+price-parser>=0.3.4
+
+# Finance & Crypto
+yfinance>=0.2.0
+
+# Gaming Content
+igdb-api-v4>=0.1.0
+
+# Weather & Environment
+pyowm>=3.3.0
+
+# Geolocation
+geopy>=2.4.0
+
+# Additional Utilities
+selenium>=4.11.0
+scrapy>=2.11.0
+datasets>=2.14.0
+xgboost>=1.7.0
+lightgbm>=4.0.0

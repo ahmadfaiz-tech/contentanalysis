@@ -13,8 +13,8 @@
         "cache_dir": "./models/resnet"
     },
     "video": {
-        "frame_rate": 1,
-        "max_frames": 100,
+        "frame_rate": 3,
+        "max_frames": 200,
         "keyframe_detection": true,
         "min_scene_duration": 2.0,
         "resize_dimensions": [224, 224]
@@ -43,6 +43,15 @@
         "lifestyle": ["lifestyle", "wellness", "health", "beauty", "self-care", "routine", "daily", "vlog", "personal"],
         "comedy": ["funny", "humor", "laugh", "joke", "comedy", "prank", "meme", "hilarious", "amusing"],
         "gaming": ["game", "gaming", "gameplay", "esports", "stream", "console", "pc", "mobile game", "video game"]
+    },
+    "ollama": {
+        "enabled": true,
+        "model": "llama3.1:8b",
+        "fallback_models": ["llama3.1:7b", "qwen2.5:7b", "gemma2:9b"],
+        "host": "http://localhost:11434",
+        "temperature": 0.3,
+        "max_tokens": 1000,
+        "timeout": 30
     },
     "custom_labels": [
         "people having fun",

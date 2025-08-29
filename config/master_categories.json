@@ -1,0 +1,510 @@
+{
+  "categories": {
+    "news": {
+      "keywords": ["news", "breaking", "headline", "report", "journalism", "press", "media", "announcement", "berita", "akhbar", "bulletin", "coverage", "update"],
+      "priority": 1
+    },
+    "politics": {
+      "keywords": ["politics", "politician", "government", "parliament", "minister", "election", "policy", "politik", "kerajaan", "menteri", "parlimen", "democracy", "vote"],
+      "priority": 1
+    },
+    "education": {
+      "keywords": ["education", "learning", "teaching", "classroom", "student", "teacher", "academic", "tutorial", "pendidikan", "pelajar", "guru", "university", "school"],
+      "priority": 2
+    },
+    "science": {
+      "keywords": ["science", "research", "experiment", "laboratory", "scientific", "discovery", "study", "sains", "kajian", "physics", "chemistry", "biology"],
+      "priority": 2
+    },
+    "technology": {
+      "keywords": ["technology", "tech", "gadget", "device", "innovation", "digital", "teknologi", "computer", "software", "hardware", "AI", "robot"],
+      "priority": 2
+    },
+    "programming": {
+      "keywords": ["programming", "coding", "developer", "software", "algorithm", "code", "python", "javascript", "database", "API", "framework"],
+      "priority": 3
+    },
+    "entertainment": {
+      "keywords": ["entertainment", "fun", "show", "performance", "celebrity", "hollywood", "hiburan", "artis", "selebriti"],
+      "priority": 2
+    },
+    "movies": {
+      "keywords": ["movie", "film", "cinema", "actor", "actress", "director", "trailer", "filem", "wayang", "pelakon", "netflix", "blockbuster"],
+      "priority": 3
+    },
+    "music": {
+      "keywords": ["music", "song", "singer", "band", "concert", "album", "musician", "muzik", "lagu", "penyanyi", "spotify", "playlist"],
+      "priority": 3
+    },
+    "gaming": {
+      "keywords": ["gaming", "game", "gamer", "esports", "playstation", "xbox", "nintendo", "permainan", "video game", "twitch", "steam"],
+      "priority": 3
+    },
+    "sports": {
+      "keywords": ["sports", "athlete", "match", "tournament", "championship", "olympic", "sukan", "atlet", "pertandingan", "stadium", "team"],
+      "priority": 2
+    },
+    "football": {
+      "keywords": ["football", "soccer", "goal", "striker", "goalkeeper", "bola sepak", "FIFA", "premier league", "world cup"],
+      "priority": 3
+    },
+    "basketball": {
+      "keywords": ["basketball", "NBA", "dunk", "three-pointer", "bola keranjang", "Lakers", "court", "slam dunk"],
+      "priority": 3
+    },
+    "fashion": {
+      "keywords": ["fashion", "style", "clothing", "outfit", "designer", "model", "runway", "fesyen", "pakaian", "trend", "boutique"],
+      "priority": 3
+    },
+    "beauty": {
+      "keywords": ["beauty", "makeup", "cosmetics", "skincare", "hairstyle", "kecantikan", "kosmetik", "salon", "spa"],
+      "priority": 3
+    },
+    "food": {
+      "keywords": ["food", "cooking", "recipe", "restaurant", "chef", "cuisine", "meal", "makanan", "masakan", "resipi", "foodie", "culinary"],
+      "priority": 2
+    },
+    "travel": {
+      "keywords": ["travel", "tourism", "vacation", "destination", "hotel", "flight", "pelancongan", "percutian", "trip", "adventure"],
+      "priority": 3
+    },
+    "business": {
+      "keywords": ["business", "company", "corporate", "entrepreneur", "startup", "market", "perniagaan", "syarikat", "CEO", "investment"],
+      "priority": 2
+    },
+    "finance": {
+      "keywords": ["finance", "money", "investment", "stock", "trading", "economy", "kewangan", "wang", "bank", "forex"],
+      "priority": 2
+    },
+    "crypto": {
+      "keywords": ["cryptocurrency", "bitcoin", "blockchain", "ethereum", "NFT", "crypto", "mining", "wallet", "DeFi"],
+      "priority": 3
+    },
+    "health": {
+      "keywords": ["health", "medical", "doctor", "hospital", "treatment", "medicine", "kesihatan", "doktor", "clinic", "wellness"],
+      "priority": 2
+    },
+    "fitness": {
+      "keywords": ["fitness", "exercise", "gym", "workout", "training", "muscle", "kecergasan", "senaman", "bodybuilding", "cardio"],
+      "priority": 3
+    },
+    "social_media": {
+      "keywords": ["social media", "instagram", "tiktok", "facebook", "twitter", "youtube", "influencer", "viral", "trending"],
+      "priority": 2
+    },
+    "relationships": {
+      "keywords": ["relationship", "love", "dating", "marriage", "family", "perhubungan", "cinta", "perkahwinan", "keluarga"],
+      "priority": 3
+    },
+    "art": {
+      "keywords": ["art", "artist", "painting", "drawing", "sculpture", "gallery", "seni", "pelukis", "lukisan", "exhibition"],
+      "priority": 3
+    },
+    "photography": {
+      "keywords": ["photography", "photo", "camera", "photographer", "portrait", "fotografi", "gambar", "kamera", "shoot"],
+      "priority": 3
+    },
+    "design": {
+      "keywords": ["design", "designer", "graphic", "creative", "visual", "reka bentuk", "UI", "UX", "branding"],
+      "priority": 3
+    },
+    "nature": {
+      "keywords": ["nature", "wildlife", "animal", "forest", "ocean", "mountain", "alam", "haiwan", "environment"],
+      "priority": 3
+    },
+    "religion": {
+      "keywords": ["religion", "religious", "faith", "prayer", "church", "mosque", "temple", "agama", "iman", "spiritual"],
+      "priority": 2
+    },
+    "islam": {
+      "keywords": ["islam", "muslim", "quran", "hadith", "masjid", "solat", "ramadan", "haji", "zakat"],
+      "priority": 3
+    },
+    "christianity": {
+      "keywords": ["christian", "jesus", "bible", "church", "gospel", "kristian", "gereja", "pastor"],
+      "priority": 3
+    },
+    "motivation": {
+      "keywords": ["motivation", "inspiration", "success", "mindset", "goals", "motivasi", "inspirasi", "achievement"],
+      "priority": 3
+    },
+    "comedy": {
+      "keywords": ["comedy", "funny", "humor", "joke", "laugh", "meme", "komedi", "lawak", "stand-up"],
+      "priority": 3
+    },
+    "diy": {
+      "keywords": ["DIY", "tutorial", "how-to", "craft", "handmade", "panduan", "manual", "homemade"],
+      "priority": 3
+    },
+    "automotive": {
+      "keywords": ["car", "vehicle", "automotive", "driving", "racing", "kereta", "kenderaan", "motor", "automobile"],
+      "priority": 3
+    },
+    "real_estate": {
+      "keywords": ["real estate", "property", "house", "apartment", "rental", "hartanah", "rumah", "properti"],
+      "priority": 3
+    },
+    "legal": {
+      "keywords": ["legal", "law", "lawyer", "court", "justice", "undang-undang", "peguam", "mahkamah"],
+      "priority": 3
+    },
+    "military": {
+      "keywords": ["military", "army", "navy", "airforce", "defense", "tentera", "pertahanan", "soldier"],
+      "priority": 3
+    },
+    "space": {
+      "keywords": ["space", "NASA", "astronaut", "cosmos", "planet", "angkasa", "satelit", "rocket"],
+      "priority": 3
+    },
+    "weather": {
+      "keywords": ["weather", "forecast", "climate", "storm", "temperature", "cuaca", "ramalan", "monsoon"],
+      "priority": 3
+    },
+    "agriculture": {
+      "keywords": ["agriculture", "farming", "crop", "harvest", "farmer", "pertanian", "petani", "ladang"],
+      "priority": 3
+    },
+    "pets": {
+      "keywords": ["pet", "dog", "cat", "puppy", "kitten", "animal care", "haiwan peliharaan", "kucing", "anjing"],
+      "priority": 3
+    },
+    "parenting": {
+      "keywords": ["parenting", "baby", "child", "mother", "father", "pregnancy", "keibubapaan", "anak", "ibu", "bapa"],
+      "priority": 3
+    },
+    "elderly": {
+      "keywords": ["elderly", "senior", "retirement", "aging", "elder care", "warga emas", "pencen", "senior citizen"],
+      "priority": 3
+    },
+    "disability": {
+      "keywords": ["disability", "accessibility", "special needs", "inclusive", "OKU", "kurang upaya"],
+      "priority": 3
+    },
+    "environment": {
+      "keywords": ["environment", "ecology", "sustainability", "recycling", "green", "alam sekitar", "kitar semula"],
+      "priority": 3
+    },
+    "history": {
+      "keywords": ["history", "historical", "ancient", "heritage", "museum", "sejarah", "warisan", "artifact"],
+      "priority": 3
+    },
+    "literature": {
+      "keywords": ["literature", "book", "author", "novel", "poetry", "reading", "sastera", "buku", "penulis"],
+      "priority": 3
+    },
+    "dance": {
+      "keywords": ["dance", "dancing", "dancer", "ballet", "choreography", "tarian", "penari", "hip-hop"],
+      "priority": 3
+    },
+    "theater": {
+      "keywords": ["theater", "theatre", "play", "drama", "stage", "actor", "teater", "pentas"],
+      "priority": 3
+    },
+    "podcast": {
+      "keywords": ["podcast", "podcasting", "audio show", "interview", "discussion", "episode"],
+      "priority": 3
+    },
+    "documentary": {
+      "keywords": ["documentary", "docuseries", "non-fiction", "investigation", "dokumentari"],
+      "priority": 3
+    },
+    "animation": {
+      "keywords": ["animation", "animated", "cartoon", "anime", "3D animation", "animasi", "kartun"],
+      "priority": 3
+    },
+    "vlog": {
+      "keywords": ["vlog", "vlogger", "daily vlog", "lifestyle vlog", "video blog"],
+      "priority": 3
+    },
+    "unboxing": {
+      "keywords": ["unboxing", "review", "first look", "product review", "haul"],
+      "priority": 3
+    },
+    "asmr": {
+      "keywords": ["ASMR", "relaxation", "tingles", "whisper", "satisfying", "calming"],
+      "priority": 3
+    },
+    "mukbang": {
+      "keywords": ["mukbang", "eating show", "food challenge", "eating broadcast"],
+      "priority": 3
+    },
+    "reaction": {
+      "keywords": ["reaction", "reacts to", "reaction video", "first reaction"],
+      "priority": 3
+    },
+    "conspiracy": {
+      "keywords": ["conspiracy", "theory", "mystery", "unexplained", "konspirasi", "misteri"],
+      "priority": 3
+    },
+    "paranormal": {
+      "keywords": ["paranormal", "ghost", "haunted", "supernatural", "hantu", "mistik"],
+      "priority": 3
+    },
+    "crime": {
+      "keywords": ["crime", "criminal", "police", "investigation", "detective", "jenayah", "polis"],
+      "priority": 2
+    },
+    "disaster": {
+      "keywords": ["disaster", "emergency", "crisis", "catastrophe", "bencana", "kecemasan"],
+      "priority": 2
+    },
+    "charity": {
+      "keywords": ["charity", "donation", "fundraising", "nonprofit", "volunteer", "amal", "derma"],
+      "priority": 3
+    },
+    "auction": {
+      "keywords": ["auction", "bidding", "collectible", "antique", "lelongan"],
+      "priority": 3
+    },
+    "gambling": {
+      "keywords": ["gambling", "betting", "casino", "poker", "lottery", "perjudian"],
+      "priority": 3
+    },
+    "adult": {
+      "keywords": ["adult", "mature", "explicit", "NSFW", "18+"],
+      "priority": 1
+    },
+    "violence": {
+      "keywords": ["violence", "violent", "fight", "combat", "aggressive", "keganasan"],
+      "priority": 1
+    },
+    "medical": {
+      "keywords": ["surgery", "diagnosis", "patient", "vaccine", "pandemic", "COVID", "pembedahan"],
+      "priority": 2
+    },
+    "mental_health": {
+      "keywords": ["mental health", "depression", "anxiety", "therapy", "counseling", "kesihatan mental"],
+      "priority": 2
+    },
+    "wedding": {
+      "keywords": ["wedding", "bride", "groom", "marriage ceremony", "perkahwinan", "pengantin"],
+      "priority": 3
+    },
+    "birthday": {
+      "keywords": ["birthday", "celebration", "party", "cake", "hari jadi", "sambutan"],
+      "priority": 3
+    },
+    "festival": {
+      "keywords": ["festival", "celebration", "cultural", "tradition", "perayaan", "hari raya", "deepavali", "chinese new year"],
+      "priority": 3
+    },
+    "shopping": {
+      "keywords": ["shopping", "mall", "store", "sale", "discount", "membeli-belah", "jualan"],
+      "priority": 3
+    },
+    "cryptocurrency_trading": {
+      "keywords": ["trading", "forex", "stocks", "investment", "portfolio", "dagangan", "saham"],
+      "priority": 3
+    },
+    "yoga": {
+      "keywords": ["yoga", "meditation", "mindfulness", "zen", "spiritual practice"],
+      "priority": 3
+    },
+    "martial_arts": {
+      "keywords": ["martial arts", "karate", "taekwondo", "MMA", "UFC", "silat", "seni mempertahankan diri"],
+      "priority": 3
+    },
+    "fishing": {
+      "keywords": ["fishing", "angler", "fish", "tackle", "memancing", "ikan"],
+      "priority": 3
+    },
+    "camping": {
+      "keywords": ["camping", "outdoor", "tent", "hiking", "backpacking", "perkhemahan"],
+      "priority": 3
+    },
+    "gardening": {
+      "keywords": ["gardening", "plants", "flowers", "vegetable", "berkebun", "taman"],
+      "priority": 3
+    },
+    "magic": {
+      "keywords": ["magic", "magician", "tricks", "illusion", "silap mata"],
+      "priority": 3
+    },
+    "circus": {
+      "keywords": ["circus", "acrobat", "clown", "performance", "sarkas"],
+      "priority": 3
+    },
+    "zoo": {
+      "keywords": ["zoo", "animals", "wildlife park", "safari", "zoo negara"],
+      "priority": 3
+    },
+    "museum": {
+      "keywords": ["museum", "exhibition", "gallery", "artifact", "muzium", "pameran"],
+      "priority": 3
+    },
+    "library": {
+      "keywords": ["library", "books", "reading", "study", "perpustakaan", "membaca"],
+      "priority": 3
+    },
+    "beach": {
+      "keywords": ["beach", "seaside", "ocean", "sand", "pantai", "laut"],
+      "priority": 3
+    },
+    "mountain": {
+      "keywords": ["mountain", "hiking", "climbing", "peak", "gunung", "mendaki"],
+      "priority": 3
+    },
+    "desert": {
+      "keywords": ["desert", "sand", "dunes", "oasis", "padang pasir"],
+      "priority": 3
+    },
+    "jungle": {
+      "keywords": ["jungle", "rainforest", "tropical", "wilderness", "hutan", "rimba"],
+      "priority": 3
+    },
+    "urban": {
+      "keywords": ["urban", "city", "metropolitan", "downtown", "bandar", "kota"],
+      "priority": 3
+    },
+    "rural": {
+      "keywords": ["rural", "countryside", "village", "farm", "kampung", "desa"],
+      "priority": 3
+    },
+    "industrial": {
+      "keywords": ["industrial", "factory", "manufacturing", "production", "industri", "kilang"],
+      "priority": 3
+    }
+  },
+  "settings": {
+    "confidence_threshold": 0.3,
+    "max_categories": 5,
+    "enable_multi_label": true,
+    "enable_translation": true,
+    "enable_nsfw_detection": true,
+    "enable_emotion_detection": true,
+    "enable_object_detection": true,
+    "enable_scene_detection": true,
+    "enable_sentiment_analysis": true,
+    "default_language": "en",
+    "supported_languages": ["en", "ms", "zh", "ta", "hi", "ar", "th", "id", "ja", "ko"],
+    "priority_weight": {
+      "1": 2.0,
+      "2": 1.5,
+      "3": 1.0
+    }
+  },
+  "object_to_category_mapping": {
+    "person": ["people", "social"],
+    "car": ["automotive", "transportation"],
+    "truck": ["automotive", "industrial"],
+    "dog": ["pets", "animals"],
+    "cat": ["pets", "animals"],
+    "bird": ["nature", "animals"],
+    "laptop": ["technology", "business"],
+    "cell phone": ["technology", "social_media"],
+    "book": ["literature", "education"],
+    "chair": ["furniture", "home"],
+    "bed": ["home", "furniture"],
+    "toilet": ["home", "bathroom"],
+    "tv": ["entertainment", "technology"],
+    "microwave": ["home", "kitchen"],
+    "oven": ["cooking", "kitchen"],
+    "sink": ["home", "kitchen"],
+    "refrigerator": ["home", "kitchen"],
+    "clock": ["home", "time"],
+    "vase": ["home", "decoration"],
+    "scissors": ["tools", "craft"],
+    "teddy bear": ["toys", "children"],
+    "toothbrush": ["health", "hygiene"],
+    "bicycle": ["sports", "transportation"],
+    "motorcycle": ["automotive", "transportation"],
+    "airplane": ["travel", "transportation"],
+    "bus": ["transportation", "public"],
+    "train": ["transportation", "travel"],
+    "boat": ["marine", "transportation"],
+    "traffic light": ["urban", "transportation"],
+    "fire hydrant": ["urban", "safety"],
+    "stop sign": ["urban", "transportation"],
+    "parking meter": ["urban", "transportation"],
+    "bench": ["urban", "park"],
+    "elephant": ["animals", "wildlife"],
+    "bear": ["animals", "wildlife"],
+    "zebra": ["animals", "wildlife"],
+    "giraffe": ["animals", "wildlife"],
+    "backpack": ["fashion", "travel"],
+    "umbrella": ["weather", "accessories"],
+    "handbag": ["fashion", "accessories"],
+    "tie": ["fashion", "business"],
+    "suitcase": ["travel", "luggage"],
+    "frisbee": ["sports", "outdoor"],
+    "skis": ["sports", "winter"],
+    "snowboard": ["sports", "winter"],
+    "sports ball": ["sports", "games"],
+    "kite": ["outdoor", "recreation"],
+    "baseball bat": ["sports", "baseball"],
+    "baseball glove": ["sports", "baseball"],
+    "skateboard": ["sports", "extreme"],
+    "surfboard": ["sports", "beach"],
+    "tennis racket": ["sports", "tennis"],
+    "bottle": ["drinks", "container"],
+    "wine glass": ["drinks", "dining"],
+    "cup": ["drinks", "kitchen"],
+    "fork": ["dining", "kitchen"],
+    "knife": ["dining", "kitchen"],
+    "spoon": ["dining", "kitchen"],
+    "bowl": ["dining", "kitchen"],
+    "banana": ["food", "fruit"],
+    "apple": ["food", "fruit"],
+    "sandwich": ["food", "meal"],
+    "orange": ["food", "fruit"],
+    "broccoli": ["food", "vegetable"],
+    "carrot": ["food", "vegetable"],
+    "hot dog": ["food", "fast food"],
+    "pizza": ["food", "fast food"],
+    "donut": ["food", "dessert"],
+    "cake": ["food", "dessert"],
+    "couch": ["furniture", "home"],
+    "potted plant": ["home", "gardening"],
+    "dining table": ["furniture", "dining"],
+    "mouse": ["technology", "computer"],
+    "keyboard": ["technology", "computer"],
+    "remote": ["technology", "entertainment"]
+  },
+  "scene_to_category_mapping": {
+    "conference_room": ["business", "meeting"],
+    "classroom": ["education", "school"],
+    "office": ["business", "work"],
+    "kitchen": ["cooking", "home"],
+    "bedroom": ["home", "personal"],
+    "living_room": ["home", "family"],
+    "restaurant": ["food", "dining"],
+    "bar": ["entertainment", "nightlife"],
+    "gym": ["fitness", "sports"],
+    "hospital": ["health", "medical"],
+    "church": ["religion", "christianity"],
+    "mosque": ["religion", "islam"],
+    "temple": ["religion", "spiritual"],
+    "beach": ["nature", "travel"],
+    "mountain": ["nature", "outdoor"],
+    "forest": ["nature", "environment"],
+    "street": ["urban", "city"],
+    "highway": ["transportation", "travel"],
+    "airport": ["travel", "transportation"],
+    "train_station": ["transportation", "travel"],
+    "shopping_mall": ["shopping", "retail"],
+    "park": ["outdoor", "recreation"],
+    "playground": ["children", "recreation"],
+    "stadium": ["sports", "entertainment"],
+    "theater": ["entertainment", "performance"],
+    "museum": ["culture", "education"],
+    "library": ["education", "reading"],
+    "zoo": ["animals", "entertainment"],
+    "farm": ["agriculture", "rural"],
+    "factory": ["industrial", "manufacturing"],
+    "warehouse": ["industrial", "storage"],
+    "construction_site": ["construction", "industrial"],
+    "laboratory": ["science", "research"],
+    "courtroom": ["legal", "justice"],
+    "prison": ["legal", "crime"],
+    "casino": ["gambling", "entertainment"],
+    "nightclub": ["entertainment", "nightlife"],
+    "wedding_hall": ["wedding", "celebration"],
+    "cemetery": ["memorial", "spiritual"],
+    "swimming_pool": ["sports", "recreation"],
+    "golf_course": ["sports", "golf"],
+    "tennis_court": ["sports", "tennis"],
+    "basketball_court": ["sports", "basketball"],
+    "soccer_field": ["sports", "football"],
+    "race_track": ["sports", "racing"]
+  }
+}

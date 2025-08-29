@@ -12,6 +12,7 @@ from collections import defaultdict
 import threading
 import concurrent.futures
 import asyncio
+import traceback
 from functools import lru_cache
 
 import cv2
@@ -21,24 +22,41 @@ from PIL import Image
 from loguru import logger
 import imageio
 
-# Optional Ollama import for AI summarization
+# Claude client removed - using Ollama for AI summarization only
+CLAUDE_AVAILABLE = False
+
+# Import content optimizer for speed improvements
+try:
+    from src.utils.content_optimizer import get_content_optimizer
+    OPTIMIZER_AVAILABLE = True
+    logger.info("Content optimizer loaded successfully")
+except ImportError:
+    OPTIMIZER_AVAILABLE = False
+    logger.warning("Content optimizer not available - using basic processing")
+
+# Optional Ollama import for fallback AI summarization
 try:
     import ollama
     OLLAMA_AVAILABLE = True
-    logger.info("Ollama client loaded successfully")
+    logger.info("Ollama client loaded successfully (fallback)")
 except ImportError:
     OLLAMA_AVAILABLE = False
-    logger.warning("Ollama not available - AI summarization will be disabled")
+    logger.warning("Ollama not available - AI summarization will use cloud services only")
 
 # Optional moviepy import
 try:
     from moviepy import VideoFileClip
-    from moviepy.video.fx import resize
+    # MoviePy 2.x uses capitalized class names
+    try:
+        from moviepy.video.fx import Resize as resize
+    except ImportError:
+        # Fallback for older versions
+        from moviepy.video.fx import resize
     MOVIEPY_AVAILABLE = True
     logger.info("MoviePy loaded successfully")
-except ImportError:
+except ImportError as e:
     MOVIEPY_AVAILABLE = False
-    logger.warning("MoviePy not available, using OpenCV only for video processing")
+    logger.warning(f"MoviePy not available: {e} - using OpenCV only for video processing")
 
 # Try to import CLIP with fallback options
 try:
@@ -209,8 +227,8 @@ class VideoAnalyzer:
             logger.warning(f"AudioAnalyzer initialization failed: {e}. Audio analysis will be limited")
             self.audio_analyzer = None
         
-        # Check Ollama availability for AI summarization
-        self._check_ollama_availability()
+        # Check Claude and Ollama availability for AI summarization
+        self._check_ai_availability()
         
     def __del__(self):
         """Cleanup temporary directory on deletion"""
@@ -452,6 +470,14 @@ class VideoAnalyzer:
         gray1 = cv2.cvtColor(small1, cv2.COLOR_RGB2GRAY).flatten()
         gray2 = cv2.cvtColor(small2, cv2.COLOR_RGB2GRAY).flatten()
         
+        # Check for zero variance (solid color frames)
+        std1 = np.std(gray1)
+        std2 = np.std(gray2)
+        
+        if std1 == 0 or std2 == 0:
+            # If either frame has no variance, check if they're identical
+            return 1.0 if np.array_equal(gray1, gray2) else 0.0
+        
         # Calculate correlation coefficient
         correlation = np.corrcoef(gray1, gray2)[0, 1]
         return correlation if not np.isnan(correlation) else 0.0
@@ -612,26 +638,12 @@ class VideoAnalyzer:
                         
                         try:
                             logger.debug("Creating PaddleOCR instance pool with OPTIMIZED settings for speed...")
-                            # Create ULTRA-OPTIMIZED OCR configuration for maximum speed
+                            # PaddleOCR v3.x compatible configuration
+                            # Only use parameters that are valid in v3.x
                             self.ocr_config = {
-                                'use_angle_cls': False,         # Disable angle classification for speed
                                 'lang': 'en',                   # English language
-                                'use_gpu': True,                # Enable GPU if available
                                 'enable_mkldnn': True,          # Enable Intel MKL-DNN optimization
                                 'cpu_threads': 2,               # Reduced per-instance threads for pool
-                                'det_db_thresh': 0.2,           # Even lower threshold for faster detection
-                                'det_db_box_thresh': 0.3,       # Even lower threshold for faster detection  
-                                'det_db_unclip_ratio': 1.2,     # Reduced for faster processing
-                                'rec_batch_num': 16,            # Larger batch size for speed
-                                'cls_batch_num': 16,            # Larger batch size for speed
-                                'det_limit_side_len': 736,      # Reduced from default 960 for speed
-                                'det_limit_type': 'min',        # Use minimum limit for speed
-                                'max_text_length': 50,          # Limit text length for subtitle processing
-                                'use_space_char': True,         # Enable space recognition
-                                'drop_score': 0.3,              # Lower threshold to accept more results quickly
-                                'use_tensorrt': False,          # Disable TensorRT to avoid initialization overhead
-                                'precision': 'fp16',            # Use half precision for speed (if supported)
-                                'benchmark': True,              # Enable benchmark mode for consistent timing
                             }
                             
                             # Create first instance and add to pool
@@ -3177,7 +3189,10 @@ class VideoAnalyzer:
                     logger.error(f"💾 Available memory: {available_memory} GB")
                     logger.error(f"🔧 OCR reader type: {type(self.ocr_reader)}")
                     logger.error("📋 Full stack trace:")
-                    logger.error(traceback.format_exc())
+                    try:
+                        logger.error(traceback.format_exc())
+                    except Exception as tb_err:
+                        logger.error(f"Could not format traceback: {tb_err}")
                     
                     if "Tensor holds no memory" in str(paddle_err):
                         logger.warning(f"PaddleOCR memory error, attempting recovery: {paddle_err}")
@@ -3199,7 +3214,10 @@ class VideoAnalyzer:
                         except Exception as recovery_err:
                             logger.error(f"❌ PaddleOCR recovery failed: {type(recovery_err).__name__}: {recovery_err}")
                             logger.error("📋 Recovery failure stack trace:")
-                            logger.error(traceback.format_exc())
+                            try:
+                                logger.error(traceback.format_exc())
+                            except Exception as tb_err:
+                                logger.error(f"Could not format recovery traceback: {tb_err}")
                             results = None
                     else:
                         logger.error(f"💥 PaddleOCR unrecoverable error: {paddle_err}")
@@ -3466,7 +3484,6 @@ class VideoAnalyzer:
                             if "too many values to unpack" in str(attempt_error):
                                 logger.error(f"🎯 UNPACKING ERROR in {attempt_name}: {attempt_error}")
                                 logger.error(f"Error type: {type(attempt_error)}")
-                                import traceback
                                 logger.error(f"Traceback: {traceback.format_exc()}")
                             
                             continue  # Try next approach
@@ -4155,9 +4172,45 @@ class VideoAnalyzer:
             Dictionary with AI summary or None if failed
         """
         
-        if not OLLAMA_AVAILABLE:
-            logger.debug("Ollama not available for AI summarization")
-            return None
+        logger.info("🤖 Starting AI-powered video summarization...")
+        
+        # Extract audio transcript
+        audio_transcript = ""
+        if audio_analysis and audio_analysis.get('content'):
+            content = audio_analysis['content']
+            # Check for direct transcript (speech)
+            audio_transcript = content.get('transcript', '')
+            
+            # Check for speech fallback (music with speech)
+            if not audio_transcript and content.get('speech_fallback'):
+                audio_transcript = content['speech_fallback'].get('transcript', '')
+        
+        # Get dominant objects/labels
+        dominant_labels = self._get_dominant_labels(frame_analyses)
+        objects_detected = list(dominant_labels.keys())[:5] if dominant_labels else []
+        
+        # Build text content for summarization
+        combined_content = self._build_content_for_summary(
+            objects_detected=objects_detected,
+            audio_transcript=audio_transcript,
+            ocr_texts=extracted_texts[:20],  # Limit OCR texts
+            duration=metadata.get('duration', 0),
+            category=category
+        )
+        
+        # Use Ollama for AI summarization (Claude removed)
+        if OLLAMA_AVAILABLE:
+            logger.info("Using Ollama for AI summarization...")
+            return self._generate_ollama_summary(
+                objects_detected, audio_transcript, extracted_texts[:20], metadata, category
+            )
+        
+        logger.warning("Ollama unavailable - no AI summarization possible")
+        return None
+        
+    def _generate_ollama_summary(self, objects_detected: List[str], audio_transcript: str,
+                                extracted_texts: List[str], metadata: Dict[str, Any], category: str) -> Optional[Dict[str, Any]]:
+        """Speed-optimized Ollama-based summarization with aggressive preprocessing"""
         
         ollama_config = self.config.get('ollama', {})
         if not ollama_config.get('enabled', True):
@@ -4165,74 +4218,214 @@ class VideoAnalyzer:
             return None
         
         try:
-            logger.info("🤖 Starting AI-powered video summarization...")
+            logger.info("🚀 Using speed-optimized Ollama processing...")
             
-            # Extract audio transcript
-            audio_transcript = ""
-            if audio_analysis and audio_analysis.get('content'):
-                content = audio_analysis['content']
-                # Check for direct transcript (speech)
-                audio_transcript = content.get('transcript', '')
-                
-                # Check for speech fallback (music with speech)
-                if not audio_transcript and content.get('speech_fallback'):
-                    audio_transcript = content['speech_fallback'].get('transcript', '')
-            
-            # Get dominant objects/labels
-            dominant_labels = self._get_dominant_labels(frame_analyses)
-            objects_detected = list(dominant_labels.keys())[:5] if dominant_labels else []
-            
-            # Build comprehensive prompt
-            prompt = self._build_ai_analysis_prompt(
-                objects_detected=objects_detected,
-                audio_transcript=audio_transcript,
-                ocr_texts=extracted_texts[:20],  # Limit OCR texts
-                duration=metadata.get('duration', 0),
-                category=category
+            # Aggressive preprocessing to reduce content length
+            processed_content = self._preprocess_content_for_speed(
+                objects_detected, audio_transcript, extracted_texts, metadata, category
             )
             
-            # Generate AI response
-            model_name = ollama_config.get('model', 'llama3.1:8b')
+            # Check if content is duplicate/similar to avoid redundant processing
+            if self._is_duplicate_content(processed_content):
+                logger.info("⚡ Skipping duplicate content processing")
+                return self._get_cached_similar_summary(processed_content)
+            
+            # Build optimized prompt (shorter, more direct)
+            prompt = self._build_speed_optimized_prompt(processed_content, category)
+            
+            # Speed-optimized model selection
+            models_to_try = self._get_speed_optimized_models()
+            
+            performance_config = ollama_config.get('performance', {})
+            max_tokens = performance_config.get('num_predict', 512)  # Reduced for speed
+            timeout = ollama_config.get('timeout', 30)  # Reduced timeout
+            
             temperature = ollama_config.get('temperature', 0.3)
-            max_tokens = ollama_config.get('max_tokens', 500)
-            timeout = ollama_config.get('timeout', 30)
             
-            logger.debug(f"Using Ollama model: {model_name}")
+            # Try each model until one succeeds
+            for model_name in models_to_try:
+                logger.debug(f"⚡ Trying speed-optimized model: {model_name}")
+                
+                start_time = time.time()
+                
+                try:
+                    # Speed-optimized options
+                    response = ollama.generate(
+                        model=model_name,
+                        prompt=prompt,
+                        options={
+                            "temperature": temperature,
+                            "top_p": 0.9,
+                            "num_predict": max_tokens,
+                            "stop": ["###", "---", "END_ANALYSIS"],
+                            "num_ctx": performance_config.get('context_length', 4096),
+                            "num_gpu": 1 if performance_config.get('use_gpu', True) else 0,
+                            "num_thread": 4  # Limit threads for speed
+                        }
+                    )
+                    
+                    processing_time = time.time() - start_time
+                    
+                    if not response or not response.get('response'):
+                        logger.warning(f"{model_name} returned empty response")
+                        continue
+                    
+                    ai_summary = response['response'].strip()
+                    
+                    # Quick refusal check (shorter list for speed)
+                    if any(word in ai_summary.lower() for word in ['cannot', 'inappropriate', 'unable']):
+                        logger.warning(f"{model_name} refused to analyze - trying next model")
+                        continue
+                    
+                    # Success! Cache the result
+                    result = {
+                        "success": True,
+                        "ai_summary": ai_summary,
+                        "model_used": f"{model_name} (speed-optimized)",
+                        "processing_time": processing_time
+                    }
+                    
+                    # Cache successful summary
+                    if OPTIMIZER_AVAILABLE:
+                        optimizer = get_content_optimizer()
+                        optimizer.cache_summary(processed_content, result)
+                    
+                    logger.success(f"✓ Speed-optimized summary generated in {processing_time:.2f}s")
+                    logger.info(f"📝 Summary preview: {ai_summary[:80]}...")
+                    
+                    return result
+                    
+                except Exception as e:
+                    logger.warning(f"Model {model_name} failed: {e}")
+                    continue
             
-            start_time = time.time()
-            
-            response = ollama.generate(
-                model=model_name,
-                prompt=prompt,
-                options={
-                    "temperature": temperature,
-                    "top_p": 0.9,
-                    "num_predict": max_tokens,
-                    "stop": ["###", "---", "END_ANALYSIS"]
-                }
-            )
-            
-            processing_time = time.time() - start_time
-            
-            if not response or not response.get('response'):
-                logger.warning("Ollama returned empty response")
-                return None
-            
-            ai_summary = response['response'].strip()
-            
-            logger.success(f"✓ AI summary generated in {processing_time:.2f}s")
-            logger.info(f"📝 AI Summary preview: {ai_summary[:100]}...")
-            
-            return {
-                "success": True,
-                "ai_summary": ai_summary,
-                "model_used": model_name,
-                "processing_time": processing_time
-            }
+            # All models failed
+            logger.warning("All speed-optimized models failed")
+            return None
             
         except Exception as e:
-            logger.error(f"AI summarization failed: {e}")
+            logger.error(f"Speed-optimized Ollama processing failed: {e}")
             return None
+    
+    def _build_content_for_summary(self, objects_detected: List[str], audio_transcript: str,
+                                  ocr_texts: List[str], duration: float, category: str) -> str:
+        """Build combined content text for Claude summarization"""
+        
+        content_parts = []
+        
+        # Add metadata
+        content_parts.append(f"Video Duration: {duration:.1f} seconds")
+        content_parts.append(f"Category: {category}")
+        
+        # Add visual objects
+        if objects_detected:
+            objects_summary = ", ".join(objects_detected[:5])
+            content_parts.append(f"Visual Objects Detected: {objects_summary}")
+        
+        # Add OCR text
+        if ocr_texts:
+            clean_texts = [text.strip() for text in ocr_texts if text.strip()]
+            if clean_texts:
+                ocr_summary = " | ".join(clean_texts[:10])
+                content_parts.append(f"Text from Video (OCR): {ocr_summary}")
+        
+        # Add audio transcript
+        if audio_transcript:
+            # Limit audio transcript length for Claude API
+            limited_transcript = audio_transcript[:1500] + "..." if len(audio_transcript) > 1500 else audio_transcript
+            content_parts.append(f"Audio Transcript: {limited_transcript}")
+        
+        return "\n\n".join(content_parts)
+    
+    def _preprocess_content_for_speed(self, objects_detected: List[str], audio_transcript: str,
+                                     extracted_texts: List[str], metadata: Dict[str, Any], category: str) -> Dict[str, Any]:
+        """Preprocess content for faster AI processing"""
+        if OPTIMIZER_AVAILABLE:
+            optimizer = get_content_optimizer()
+            return optimizer.preprocess_content_for_speed(
+                objects_detected, audio_transcript, extracted_texts, metadata, category
+            )
+        else:
+            # Basic preprocessing without optimizer
+            return {
+                'objects': objects_detected[:3],
+                'transcript': audio_transcript[:200] if audio_transcript else '',
+                'texts': extracted_texts[:2],
+                'metadata': {'duration': metadata.get('duration', 0)},
+                'category': category
+            }
+    
+    def _is_duplicate_content(self, content: Dict[str, Any]) -> bool:
+        """Check if content is duplicate to avoid redundant processing"""
+        if OPTIMIZER_AVAILABLE:
+            optimizer = get_content_optimizer()
+            return optimizer.is_duplicate_content(content)
+        return False
+    
+    def _get_cached_similar_summary(self, content: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Get cached summary for similar content"""
+        if OPTIMIZER_AVAILABLE:
+            optimizer = get_content_optimizer()
+            cached_result = optimizer.get_cached_similar_summary(content)
+            if cached_result:
+                return {
+                    "success": True,
+                    "ai_summary": cached_result.get('ai_summary', 'Cached summary'),
+                    "model_used": "cached",
+                    "processing_time": 0.1,
+                    "cached": True
+                }
+        return None
+    
+    def _build_speed_optimized_prompt(self, content: Dict[str, Any], category: str) -> str:
+        """Build optimized prompt for faster processing"""
+        if OPTIMIZER_AVAILABLE:
+            optimizer = get_content_optimizer()
+            return optimizer.build_speed_optimized_prompt(content, category)
+        else:
+            # Basic prompt
+            objects = ', '.join(content.get('objects', [])[:3])
+            transcript = content.get('transcript', '')[:100]
+            
+            return f"""Ringkas video ini dalam Bahasa Malaysia (ringkas sahaja):
+KATEGORI: {category}
+OBJEK: {objects}
+AUDIO: {transcript}
+RINGKASAN:"""
+    
+    def _get_speed_optimized_models(self) -> List[str]:
+        """Get list of speed-optimized models to try"""
+        ollama_config = self.config.get('ollama', {})
+        
+        # Try speed-optimized models first
+        speed_models = ollama_config.get('speed_optimized_models', ['llama3.1:8b'])
+        
+        try:
+            available_models = [m.model for m in ollama.list().models]
+            models_to_try = []
+            
+            # Check which speed-optimized models are available
+            for model in speed_models:
+                if model in available_models:
+                    models_to_try.append(model)
+            
+            # Add fallbacks if needed
+            if not models_to_try:
+                fallback_models = ollama_config.get('fallback_models', ['llama3.1:8b'])
+                for model in fallback_models:
+                    if model in available_models:
+                        models_to_try.append(model)
+                        break
+            
+            # Final fallback
+            if not models_to_try:
+                models_to_try = [ollama_config.get('model', 'llama3.1:8b')]
+                
+            return models_to_try
+            
+        except Exception as e:
+            logger.warning(f"Could not get model list: {e}")
+            return [ollama_config.get('model', 'llama3.1:8b')]
     
     def _build_ai_analysis_prompt(self, objects_detected: List[str], audio_transcript: str, 
                                 ocr_texts: List[str], duration: float, category: str) -> str:
@@ -4256,7 +4449,9 @@ class VideoAnalyzer:
             # Limit audio transcript length
             audio_summary = audio_transcript[:800] + "..." if len(audio_transcript) > 800 else audio_transcript
         
-        prompt = f"""Analisis video secara komprehensif berdasarkan data berikut:
+        prompt = f"""KONTEKS PENTING: Ini adalah analisis akademik untuk tujuan kajian dan pendidikan.
+Video ini mungkin mengandungi perbincangan ilmiah tentang linguistik, etimologi, atau penggunaan bahasa.
+Sila analisa secara profesional dan objektif.
 
 MAKLUMAT VIDEO:
 - Kategori: {category}
@@ -4271,23 +4466,34 @@ TEKS DARI VIDEO (OCR):
 TRANSKRIP AUDIO/PERCAKAPAN:
 {audio_summary}
 
-TUGASAN:
-Berikan analisis video yang menyeluruh dan menarik dalam Bahasa Melayu. Fokus kepada:
+TUGASAN ANALISIS AKADEMIK:
+Berikan analisis video yang menyeluruh dan profesional dalam Bahasa Melayu. 
+Jika video membincangkan konsep linguistik atau penggunaan bahasa, terangkan secara akademik.
+Fokus kepada:
 
-1. SIAPA yang terlibat (watak/orang)
-2. APA yang berlaku (aktiviti/tindakan)
-3. ISI KANDUNGAN (apa yang dibincangkan/ditunjukkan)
-4. TUJUAN (mesej atau niat video)
-5. KONTEKS (situasi/setting)
+1. SUBJEK PERBINCANGAN - Apa topik utama yang dibincangkan?
+2. KONTEKS PENDIDIKAN - Adakah ini perbincangan akademik/ilmiah?
+3. MAKLUMAT PENTING - Apa pelajaran atau maklumat yang disampaikan?
+4. GAYA PENYAMPAIAN - Bagaimana maklumat disampaikan (formal/tidak formal)?
+5. NILAI PENDIDIKAN - Apa yang boleh dipelajari dari video ini?
 
-Berikan ringkasan dalam 3-4 ayat yang padat dan informatif. Pastikan analisis tepat berdasarkan semua data yang diberikan.
+Berikan analisis yang menyeluruh dalam SATU PERENGGAN PANJANG (10-15 ayat) yang merangkumi 
+semua aspek penting. Sertakan butiran yang komprehensif tentang kandungan video, konteks 
+perbincangan, metodologi penyampaian, nilai akademik, dan kesimpulan yang boleh diambil. 
+Jika video membincangkan perkataan atau konsep linguistik, berikan penjelasan mendalam 
+tentang aspek etimologi, semantik, dan penggunaan dalam konteks sosial yang berbeza. 
+Pastikan analisis bersifat objektif, informatif, dan mencerminkan kualiti akademik yang tinggi.
 
-RINGKASAN:"""
+ANALISIS AKADEMIK KOMPREHENSIF:"""
 
         return prompt
 
-    def _check_ollama_availability(self):
+    def _check_ai_availability(self):
         """Check Ollama availability and log status during initialization"""
+        
+        # Claude AI removed - using Ollama only
+        
+        # Check Ollama availability
         if not OLLAMA_AVAILABLE:
             logger.warning("✗ Ollama AI (package not installed - run: pip install ollama)")
             return
@@ -4311,7 +4517,7 @@ RINGKASAN:"""
                         )
                         
                         if test_response and test_response.get('response'):
-                            logger.info(f"✓ Ollama AI ({configured_model} available for intelligent summaries)")
+                            logger.info(f"✓ Ollama AI ({configured_model} available for fallback)")
                         else:
                             logger.warning(f"⚠️ Ollama AI ({configured_model} loaded but test failed)")
                             

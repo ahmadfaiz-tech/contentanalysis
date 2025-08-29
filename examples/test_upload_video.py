@@ -447,6 +447,33 @@ def explain_response(response: Dict[str, Any]):
             print(f"      {i}. {text}")
         if len(extracted_texts) > 5:
             print(f"      ... ({len(extracted_texts) - 5} more texts)")
+    
+    # AI Summary (Malay) - Display at the bottom as requested
+    malay_summary = response.get('malay_summary', '')
+    if malay_summary:
+        print(f"\n🤖 AI SUMMARY (Bahasa Melayu):")
+        print("   " + "="*60)
+        
+        # Split long summaries into readable lines
+        import textwrap
+        wrapped_lines = textwrap.wrap(malay_summary, width=70)
+        for line in wrapped_lines:
+            print(f"   {line}")
+        
+        print("   " + "="*60)
+        
+        # Check if AI refused to analyze
+        refusal_indicators = [
+            "tidak dapat membantu",
+            "cannot assist",
+            "tidak sesuai",
+            "inappropriate"
+        ]
+        
+        if any(indicator in malay_summary.lower() for indicator in refusal_indicators):
+            print("\n   ⚠️ Note: AI model refused to analyze content.")
+            print("   💡 Tip: Video may contain academic/linguistic content that was")
+            print("         misinterpreted. Try running analysis again.")
 
 def upload_audio_direct(audio_path: str) -> Dict[str, Any]:
     """

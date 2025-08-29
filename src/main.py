@@ -11,6 +11,12 @@ import argparse
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 
+# Fix SQLAlchemy multiprocessing issues on Windows
+os.environ['SQLALCHEMY_SILENCE_UBER_WARNING'] = '1'
+# Prevent platform detection issues in multiprocessing spawn context
+if hasattr(os, 'environ'):
+    os.environ.setdefault('SQLALCHEMY_WARN_20', '0')
+
 from loguru import logger
 from dotenv import load_dotenv
 
