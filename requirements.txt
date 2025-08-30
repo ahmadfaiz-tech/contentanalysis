@@ -10,7 +10,8 @@ opencv-python>=4.8.0
 ftfy>=6.1.0
 regex>=2023.6.3
 tqdm>=4.65.0
-# CLIP will be installed separately via git
+# CLIP - Install via: pip install git+https://github.com/openai/CLIP.git
+git+https://github.com/openai/CLIP.git
 
 # Database
 psycopg2-binary>=2.9.6

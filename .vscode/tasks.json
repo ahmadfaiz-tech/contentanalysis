@@ -299,6 +299,73 @@
             },
             "problemMatcher": [],
             "detail": "Test enhanced video upload dengan OCR text extraction, people detection, dan Malay summary generation"
+        },
+        {
+            "label": "🦀 Start Rust Backend (All Tech Stacks)",
+            "type": "shell",
+            "command": "cargo",
+            "args": [
+                "run"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}/rust-api"
+            },
+            "group": "build",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "new",
+                "showReuseMessage": true,
+                "clear": false
+            },
+            "problemMatcher": [],
+            "detail": "Start Rust backend dengan SEMUA tech stack: CLIP, BLIP, ResNet, YOLOv8, Whisper, PaddleOCR, EasyOCR, Transformers, MediaPipe, OpenCV, Librosa, MoviePy, Ollama (via PyO3 direct embedding)"
+        },
+        {
+            "label": "🦀 Start Analisa Video Menggunakan Rust",
+            "type": "shell",
+            "command": "python",
+            "args": [
+                "examples/test_analysis_client.py"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": "build",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "new",
+                "showReuseMessage": true,
+                "clear": false
+            },
+            "problemMatcher": [],
+            "detail": "Test analysis client untuk Rust backend - interactive file selector dengan arrow key navigation"
+        },
+        {
+            "label": "📊 Check Rust Tech Stack Status",
+            "type": "shell",
+            "command": "python",
+            "args": [
+                "-c",
+                "import requests; import json; r = requests.get('http://localhost:8089/api/v1/models/status'); print(json.dumps(r.json(), indent=2)) if r.status_code == 200 else print('❌ Rust backend not running on port 8089')"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": "test",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "new",
+                "showReuseMessage": true,
+                "clear": false
+            },
+            "problemMatcher": [],
+            "detail": "Check status semua tech stack yang loaded dalam Rust backend (CLIP, BLIP, YOLOv8, Whisper, OCR, dll)"
         }
     ]
 }
