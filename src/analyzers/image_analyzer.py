@@ -1868,20 +1868,25 @@ Sila berikan analisis mendalam terhadap gambar ini untuk tujuan akademik dan pen
 
 {context}
 
-**TUGASAN ANALISIS BERSTRUKTUR:**
-Berikan analisis dalam format berikut dalam Bahasa Melayu:
+**TUGASAN ANALISIS:**
+Berikan analisis berstruktur dalam Bahasa Melayu yang merangkumi:
 
-**DESKRIPSI VISUAL UTAMA**: (2-3 ayat) Huraikan elemen visual utama, objek, atau subjek yang dominan dalam gambar.
+1. **DESKRIPSI VISUAL UTAMA**: Huraikan elemen visual utama, objek, atau subjek yang dominan dalam gambar dengan terperinci
 
-**KOMPOSISI DAN ELEMEN**: (2-3 ayat) Analisis komposisi gambar, warna, pencahayaan, dan elemen artistik atau teknikal yang ketara.
+2. **KOMPOSISI DAN ELEMEN**: Analisis komposisi gambar, warna, pencahayaan, dan elemen artistik atau teknikal yang ketara
 
-**KANDUNGAN TEKS DAN MAKLUMAT**: (1-2 ayat) Jika ada teks, logo, atau maklumat bertulis, huraikan kandungan dan konteksnya.
+3. **KANDUNGAN TEKS DAN MAKLUMAT**: WAJIB sertakan sebarang teks, nombor, logo, atau maklumat bertulis yang kelihatan dalam gambar
 
-**KONTEKS DAN INTERPRETASI**: (2-3 ayat) Berikan interpretasi konteks gambar, situasi, atau mesej yang cuba disampaikan.
+4. **KONTEKS DAN INTERPRETASI**: Berikan interpretasi konteks gambar, situasi, lokasi, atau mesej yang cuba disampaikan
 
-**NILAI INFORMATIF**: (1-2 ayat) Rumuskan nilai informatif, pendidikan, atau komunikatif daripada gambar ini.
+5. **NILAI INFORMATIF DAN KESIMPULAN**: Rumuskan nilai informatif, pendidikan, atau komunikatif serta kesimpulan berdasarkan analisis visual
 
-Pastikan analisis objektif, berasaskan fakta visual, dan menyeluruh.
+PANDUAN PENTING:
+- MESTI gunakan maklumat spesifik dari elemen visual yang dikesan
+- Sebut warna, objek, kedudukan, dan ciri-ciri visual yang jelas
+- Jika ada teks, WAJIB transkripsi dan analisis maknanya
+- Setiap seksyen 2-3 ayat dan berdasarkan fakta visual sebenar
+- Analisis mestilah objektif dan menyeluruh
 
 ANALISIS BERSTRUKTUR:
 """
@@ -1928,14 +1933,26 @@ Detailed Summary in Bahasa Melayu:"""
             if response and 'response' in response:
                 summary = response['response'].strip()
                 
-                # Clean up the summary
-                summary = summary.replace('\n', ' ').strip()
+                # Clean up the summary - preserve line breaks for structured format
+                # Remove excessive newlines but keep structure
+                import re
+                summary = re.sub(r'\n{3,}', '\n\n', summary)
+                
+                # Remove markdown bold formatting for cleaner output
+                summary = summary.replace('**', '')
+                
+                # Ensure proper formatting for numbered points
+                pattern = r'(\d+\.\s*[A-Z][A-Z\s]+?)([A-Z][a-z])'
+                summary = re.sub(pattern, r'\1\n\2', summary)
+                
+                # Clean up and strip
+                summary = summary.strip()
                 
                 # Ensure it ends with a period
                 if summary and not summary.endswith('.'):
                     summary += '.'
                 
-                logger.info(f"✓ Ollama generated summary: {summary[:100]}...")
+                logger.info(f"✓ Ollama generated structured summary: {summary[:100]}...")
                 return summary
             
         except Exception as e:

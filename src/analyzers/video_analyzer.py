@@ -4335,8 +4335,8 @@ class VideoAnalyzer:
             models_to_try = self._get_speed_optimized_models()
             
             performance_config = ollama_config.get('performance', {})
-            max_tokens = performance_config.get('num_predict', 512)  # Reduced for speed
-            timeout = ollama_config.get('timeout', 30)  # Reduced timeout
+            max_tokens = performance_config.get('num_predict', 2000)  # Use full tokens for detailed analysis
+            timeout = ollama_config.get('timeout', 60)  # Increased timeout for comprehensive analysis
             
             temperature = ollama_config.get('temperature', 0.3)
             
@@ -4375,10 +4375,12 @@ class VideoAnalyzer:
                         logger.warning(f"{model_name} refused to analyze - trying next model")
                         continue
                     
-                    # Success! Cache the result
+                    # Success! Clean formatting and cache the result
+                    cleaned_summary = self._clean_ai_summary_formatting(ai_summary)
+                    
                     result = {
                         "success": True,
-                        "ai_summary": ai_summary,
+                        "ai_summary": cleaned_summary,
                         "model_used": f"{model_name} (speed-optimized)",
                         "processing_time": processing_time
                     }
@@ -4404,6 +4406,53 @@ class VideoAnalyzer:
         except Exception as e:
             logger.error(f"Speed-optimized Ollama processing failed: {e}")
             return None
+    
+    def _clean_ai_summary_formatting(self, ai_summary: str) -> str:
+        """Clean and format AI summary for better readability with proper line breaks"""
+        if not ai_summary:
+            return ai_summary
+            
+        try:
+            # Remove all ** markdown bold formatting
+            cleaned_summary = ai_summary.replace('**', '')
+            
+            import re
+            
+            # Ensure there's a line break after the main title
+            if 'ANALISIS KOMPREHENSIF KANDUNGAN VIDEO' in cleaned_summary:
+                cleaned_summary = cleaned_summary.replace(
+                    'ANALISIS KOMPREHENSIF KANDUNGAN VIDEO',
+                    'ANALISIS KOMPREHENSIF KANDUNGAN VIDEO\n\n'
+                )
+            
+            # Add line breaks before each numbered point (1., 2., 3., etc.)
+            # This will separate each section clearly
+            pattern = r'(\s)(\d+\.\s*[A-Z][A-Z\s]+?)(\n|[A-Z])'
+            cleaned_summary = re.sub(pattern, r'\1\n\2\3', cleaned_summary)
+            
+            # More aggressive approach: find numbered points and ensure line break before them
+            # Pattern matches "text1. TITLE" and becomes "text\n\n1. TITLE"
+            pattern = r'([a-z\.])(\d+\.\s*[A-Z][A-Z\s]*[A-Z])'
+            cleaned_summary = re.sub(pattern, r'\1\n\n\2', cleaned_summary)
+            
+            # Add line breaks after numbered point titles
+            # Pattern: "1. TOPIK UTAMA Topik utama" becomes "1. TOPIK UTAMA\nTopik utama"
+            pattern = r'(\d+\.\s*[A-Z][A-Z\s]+?)([A-Z][a-z])'
+            cleaned_summary = re.sub(pattern, r'\1\n\2', cleaned_summary)
+            
+            # Clean up multiple consecutive newlines (more than 2)
+            cleaned_summary = re.sub(r'\n{3,}', '\n\n', cleaned_summary)
+            
+            # Strip extra whitespace and return
+            cleaned_summary = cleaned_summary.strip()
+            
+            logger.debug(f"AI summary formatting cleaned: {len(cleaned_summary)} chars")
+            return cleaned_summary
+            
+        except Exception as e:
+            logger.warning(f"Failed to clean AI summary formatting: {e}")
+            # Return original if cleaning fails
+            return ai_summary.replace('**', '') if ai_summary else ai_summary
     
     def _build_content_for_summary(self, objects_detected: List[str], audio_transcript: str,
                                   ocr_texts: List[str], duration: float, category: str) -> str:
@@ -4450,8 +4499,8 @@ class VideoAnalyzer:
                 # More comprehensive data for detailed analysis
                 return {
                     'objects': objects_detected[:15],  # Even more objects for detailed analysis
-                    'transcript': audio_transcript[:2000] if audio_transcript else '',  # Much longer transcript
-                    'texts': extracted_texts[:20],  # Significantly more OCR texts
+                    'transcript': audio_transcript[:3000] if audio_transcript else '',  # Extended transcript for comprehensive analysis
+                    'texts': extracted_texts[:30],  # Maximum OCR texts for thorough analysis
                     'metadata': {
                         'duration': metadata.get('duration', 0),
                         'fps': metadata.get('fps', 0),
@@ -4463,9 +4512,9 @@ class VideoAnalyzer:
             else:
                 # Basic preprocessing for speed
                 return {
-                    'objects': objects_detected[:3],
-                    'transcript': audio_transcript[:300] if audio_transcript else '',  # Slightly longer
-                    'texts': extracted_texts[:3],  # One more text
+                    'objects': objects_detected[:10],
+                    'transcript': audio_transcript[:2000] if audio_transcript else '',  # Full transcript for better context
+                    'texts': extracted_texts[:20],  # More OCR texts for comprehensive analysis
                     'metadata': {'duration': metadata.get('duration', 0)},
                     'category': category
                 }
