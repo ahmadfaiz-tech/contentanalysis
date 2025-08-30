@@ -82,11 +82,41 @@ try:
     import paddle  # Correct module name
     PADDLEOCR_AVAILABLE = True
     logger.info(f"PaddleOCR import successful")
+    
+    # Test PaddleOCR runtime compatibility with Python 3.13
+    try:
+        import tempfile
+        import numpy as np
+        import cv2
+        import os
+        
+        # Create a simple test image
+        test_img = np.ones((100, 100, 3), dtype=np.uint8) * 255
+        with tempfile.NamedTemporaryFile(suffix='.jpg', delete=False) as tmp_file:
+            tmp_path = tmp_file.name
+            cv2.imwrite(tmp_path, test_img)
+        
+        # Try to initialize and run PaddleOCR
+        test_ocr = PaddleOCR(use_angle_cls=False, lang='en', use_gpu=False, show_log=False)
+        test_result = test_ocr.ocr(tmp_path, cls=False)
+        
+        # Clean up
+        os.unlink(tmp_path)
+        
+        logger.info("✓ PaddleOCR runtime test successful")
+        PADDLEOCR_RUNTIME_OK = True
+    except Exception as runtime_err:
+        logger.error(f"PaddleOCR runtime test failed (Python 3.13 incompatibility): {runtime_err}")
+        PADDLEOCR_RUNTIME_OK = False
+        PADDLEOCR_AVAILABLE = False  # Disable PaddleOCR if runtime test fails
+        
 except ImportError as e:
     PADDLEOCR_AVAILABLE = False
+    PADDLEOCR_RUNTIME_OK = False
     logger.warning(f"PaddleOCR not available: {e}")
 except Exception as e:
     PADDLEOCR_AVAILABLE = False
+    PADDLEOCR_RUNTIME_OK = False
     logger.error(f"PaddleOCR import error: {e}")
 
 # Don't set OCR_BACKEND here - let it be determined during initialization
@@ -118,34 +148,35 @@ except Exception as e:
     PYTESSERACT_AVAILABLE = False
     logger.error(f"Pytesseract initialization error: {e}")
 
-# Set default OCR backend based on availability (priority: PaddleOCR > Pytesseract)
-# PaddleOCR works reliably in test environment and API server
-# EasyOCR DISABLED: Has unpacking bug in API server environment
-# Pytesseract requires system Tesseract installation which may not be available
-if PADDLEOCR_AVAILABLE:
+# Set default OCR backend based on availability and runtime compatibility
+# Priority: Working PaddleOCR > EasyOCR > Pytesseract
+# Note: PaddleOCR has issues with Python 3.13, so we check runtime compatibility
+if PADDLEOCR_AVAILABLE and PADDLEOCR_RUNTIME_OK:
     OCR_BACKEND = "paddleocr"
+elif EASYOCR_AVAILABLE:
+    OCR_BACKEND = "easyocr"  # Re-enable EasyOCR as fallback for Python 3.13
+    logger.info("Using EasyOCR as fallback due to PaddleOCR incompatibility with Python 3.13")
 elif PYTESSERACT_AVAILABLE:
     OCR_BACKEND = "pytesseract"
-# TEMPORARILY DISABLE EasyOCR as primary choice
-# elif EASYOCR_AVAILABLE:
+else:
+    OCR_BACKEND = None
 
 # Global model cache untuk performance optimization
 _MODEL_CACHE = {}
 _OCR_CACHE = {}
 _FRAME_SIMILARITY_CACHE = {}
 _MODEL_LOCK = threading.Lock()
-
-#     OCR_BACKEND = "easyocr"
-# else:
-#     OCR_BACKEND = None
     
 logger.info("OCR backends available for initialization:")
 if PADDLEOCR_AVAILABLE:
-    logger.info("  ✓ PaddleOCR")
+    if PADDLEOCR_RUNTIME_OK:
+        logger.info("  ✓ PaddleOCR (runtime test passed)")
+    else:
+        logger.warning("  ⚠ PaddleOCR (import OK but runtime failed - Python 3.13 incompatibility)")
 else:
     logger.error("  ✗ PaddleOCR - NOT AVAILABLE")
 if EASYOCR_AVAILABLE:
-    logger.info("  ✓ EasyOCR (DISABLED due to unpacking bug)")
+    logger.info("  ✓ EasyOCR (available as fallback)")
 else:
     logger.info("  - EasyOCR - Not available")
 if PYTESSERACT_AVAILABLE:
@@ -192,6 +223,8 @@ class VideoAnalyzer:
         self.ocr_pool = []  # Pool of OCR instances
         self.ocr_pool_lock = Lock()  # Lock for pool management
         self.max_ocr_instances = 4  # Maximum OCR instances in pool
+        self.ocr_backend = None  # Current OCR backend in use
+        self.fallback_ocr_backend = None  # Fallback OCR backend if primary fails
         
         # Advanced performance optimization
         self.ocr_batch_cache = {}  # Batch OCR results cache
@@ -282,6 +315,42 @@ class VideoAnalyzer:
                 if len(self.ocr_pool) < self.max_ocr_instances:
                     self.ocr_pool.append(ocr_instance)
                     logger.debug(f"🔄 OCR instance returned to pool ({len(self.ocr_pool)} in pool)")
+    
+    def _switch_ocr_backend(self, new_backend: str):
+        """Switch to a different OCR backend dynamically"""
+        if new_backend == self.ocr_backend:
+            return True  # Already using this backend
+        
+        logger.warning(f"Switching OCR backend from {self.ocr_backend} to {new_backend}")
+        self.fallback_ocr_backend = new_backend
+        
+        # Clear the existing pool
+        with self.ocr_pool_lock:
+            self.ocr_pool.clear()
+        
+        # Reinitialize with new backend
+        old_backend = self.ocr_backend
+        self.ocr_backend = new_backend
+        
+        try:
+            if new_backend == "easyocr":
+                import easyocr
+                self.ocr_reader = easyocr.Reader(['en'], gpu=torch.cuda.is_available())
+                logger.info("✓ Switched to EasyOCR backend")
+            elif new_backend == "pytesseract":
+                import pytesseract
+                self.ocr_reader = "pytesseract"  # Pytesseract doesn't need an instance
+                logger.info("✓ Switched to pytesseract backend")
+            else:
+                logger.error(f"Unknown OCR backend: {new_backend}")
+                self.ocr_backend = old_backend
+                return False
+            
+            return True
+        except Exception as e:
+            logger.error(f"Failed to switch to {new_backend}: {e}")
+            self.ocr_backend = old_backend
+            return False
     
     def _batch_ocr_processing(self, frame_paths_batch, ocr_instance):
         """Process multiple similar frames with batch OCR for efficiency"""
@@ -603,23 +672,22 @@ class VideoAnalyzer:
             # Initialize OCR reader based on available backend
             self.ocr_reader = None
             self.ocr_backend = None
+            self.fallback_ocr_backend = None
             
             # Try OCR backends in priority order with proper fallback
             ocr_backends_to_try = []
             
-            # Add primary backend first (SKIP EasyOCR)
+            # Add primary backend first
             if OCR_BACKEND == "paddleocr" and PADDLEOCR_AVAILABLE:
                 ocr_backends_to_try.append(("paddleocr", "PaddleOCR"))
-            # DISABLE EasyOCR as primary backend due to unpacking bug
-            # elif OCR_BACKEND == "easyocr" and EASYOCR_AVAILABLE:
-            #     ocr_backends_to_try.append(("easyocr", "EasyOCR"))
+            elif OCR_BACKEND == "easyocr" and EASYOCR_AVAILABLE:
+                ocr_backends_to_try.append(("easyocr", "EasyOCR"))
             elif OCR_BACKEND == "pytesseract" and PYTESSERACT_AVAILABLE:
                 ocr_backends_to_try.append(("pytesseract", "Pytesseract"))
             
-            # Add fallback backends (SKIP EasyOCR due to unpacking bug in API context)
+            # Add fallback backends
             if PADDLEOCR_AVAILABLE and ("paddleocr", "PaddleOCR") not in ocr_backends_to_try:
                 ocr_backends_to_try.append(("paddleocr", "PaddleOCR"))
-            # RE-ENABLE EasyOCR with numpy array fix for unpacking bug
             if EASYOCR_AVAILABLE and ("easyocr", "EasyOCR") not in ocr_backends_to_try:
                 ocr_backends_to_try.append(("easyocr", "EasyOCR"))
             if PYTESSERACT_AVAILABLE and ("pytesseract", "Pytesseract") not in ocr_backends_to_try:
@@ -666,6 +734,9 @@ class VideoAnalyzer:
                                 logger.error("  2. Check virtual environment activation")
                                 logger.error("  3. Verify PaddlePaddle installation")
                                 logger.error("  4. Try running test_video_ocr.py to confirm PaddleOCR works")
+                            elif "Unknown exception" in str(paddle_error) or "RuntimeError" in str(type(paddle_error)):
+                                logger.error("🎯 Python 3.13 compatibility issue detected with PaddleOCR")
+                                logger.error("PaddleOCR does not support Python 3.13 yet. Will try fallback OCR backends...")
                             # Don't break, try next backend
                             continue
                         
@@ -3229,12 +3300,39 @@ class VideoAnalyzer:
                             logger.error("   - Memory-related error detected")
                         if "model" in error_str.lower():
                             logger.error("   - Model loading/inference issue detected")
-                        if "Unknown exception" in error_str:
-                            logger.error("   - Unknown exception - likely internal PaddleOCR error")
+                        if "Unknown exception" in error_str or "RuntimeError" in str(type(paddle_err)):
+                            logger.error("   - Unknown exception - likely Python 3.13 incompatibility")
                             logger.error(f"   - Frame details: {ocr_path}")
                             logger.error(f"   - Preprocessed path: {preprocessed_path}")
                             
-                        results = None
+                            # Try to switch to fallback OCR backend
+                            if self.ocr_backend == "paddleocr" and (EASYOCR_AVAILABLE or PYTESSERACT_AVAILABLE):
+                                logger.warning("🔄 Attempting to switch to fallback OCR backend...")
+                                
+                                # Try EasyOCR first, then pytesseract
+                                if EASYOCR_AVAILABLE and self._switch_ocr_backend("easyocr"):
+                                    logger.info("✓ Successfully switched to EasyOCR, retrying OCR...")
+                                    # Retry with new backend
+                                    try:
+                                        return self._extract_text_from_frame(frame_path)  # Recursive call with new backend
+                                    except Exception as retry_err:
+                                        logger.error(f"EasyOCR also failed: {retry_err}")
+                                        results = None
+                                elif PYTESSERACT_AVAILABLE and self._switch_ocr_backend("pytesseract"):
+                                    logger.info("✓ Successfully switched to pytesseract, retrying OCR...")
+                                    # Retry with new backend
+                                    try:
+                                        return self._extract_text_from_frame(frame_path)  # Recursive call with new backend
+                                    except Exception as retry_err:
+                                        logger.error(f"Pytesseract also failed: {retry_err}")
+                                        results = None
+                                else:
+                                    logger.error("❌ No fallback OCR backend available")
+                                    results = None
+                            else:
+                                results = None
+                        else:
+                            results = None
                 
                 # Cleanup preprocessed file if created
                 if preprocessed_path and preprocessed_path != frame_path:
@@ -4346,14 +4444,31 @@ class VideoAnalyzer:
                 objects_detected, audio_transcript, extracted_texts, metadata, category
             )
         else:
-            # Basic preprocessing without optimizer
-            return {
-                'objects': objects_detected[:3],
-                'transcript': audio_transcript[:200] if audio_transcript else '',
-                'texts': extracted_texts[:2],
-                'metadata': {'duration': metadata.get('duration', 0)},
-                'category': category
-            }
+            # Enhanced preprocessing for detailed analysis
+            ollama_config = self.config.get('ollama', {})
+            if ollama_config.get('detailed_analysis_mode', False):
+                # More comprehensive data for detailed analysis
+                return {
+                    'objects': objects_detected[:15],  # Even more objects for detailed analysis
+                    'transcript': audio_transcript[:2000] if audio_transcript else '',  # Much longer transcript
+                    'texts': extracted_texts[:20],  # Significantly more OCR texts
+                    'metadata': {
+                        'duration': metadata.get('duration', 0),
+                        'fps': metadata.get('fps', 0),
+                        'resolution': f"{metadata.get('width', 0)}x{metadata.get('height', 0)}",
+                        'file_size': metadata.get('file_size', 0)
+                    },
+                    'category': category
+                }
+            else:
+                # Basic preprocessing for speed
+                return {
+                    'objects': objects_detected[:3],
+                    'transcript': audio_transcript[:300] if audio_transcript else '',  # Slightly longer
+                    'texts': extracted_texts[:3],  # One more text
+                    'metadata': {'duration': metadata.get('duration', 0)},
+                    'category': category
+                }
     
     def _is_duplicate_content(self, content: Dict[str, Any]) -> bool:
         """Check if content is duplicate to avoid redundant processing"""
@@ -4383,14 +4498,77 @@ class VideoAnalyzer:
             optimizer = get_content_optimizer()
             return optimizer.build_speed_optimized_prompt(content, category)
         else:
-            # Basic prompt
-            objects = ', '.join(content.get('objects', [])[:3])
-            transcript = content.get('transcript', '')[:100]
+            # Enhanced prompt with more data
+            objects = ', '.join(content.get('objects', [])[:10])  # More objects
+            transcript = content.get('transcript', '')[:1500]  # Much longer transcript for detailed analysis
+            texts = content.get('texts', [])[:15]  # More OCR texts for comprehensive analysis
+            duration = content.get('metadata', {}).get('duration', 0)
             
-            return f"""Ringkas video ini dalam Bahasa Malaysia (ringkas sahaja):
+            # Process OCR facts
+            ocr_facts = self._process_ocr_facts(content.get('texts', []))
+            
+            # Check if detailed analysis mode is enabled
+            ollama_config = self.config.get('ollama', {})
+            if ollama_config.get('detailed_analysis_mode', False):
+                # Build enhanced OCR summary with facts (using more texts for detailed analysis)
+                ocr_summary = ', '.join(texts[:10]) if texts else 'Tiada'  # Use first 10 texts for better context
+                if ocr_facts['factual_statements']:
+                    ocr_summary += f" | FAKTA: {' | '.join(ocr_facts['factual_statements'][:5])}"  # More facts
+                if ocr_facts['numbers_and_percentages']:
+                    ocr_summary += f" | NOMBOR: {', '.join(ocr_facts['numbers_and_percentages'][:5])}"  # More numbers
+                
+                return f"""ANALISIS KOMPREHENSIF KANDUNGAN VIDEO UNTUK PENYELIDIKAN:
+
+Sila berikan analisis mendalam terhadap video ini untuk tujuan akademik dan penelitian kandungan media.
+
+**DATA VIDEO:**
+- Kategori: {category}
+- Durasi: {duration:.1f} saat
+- Objek dikesan: {objects}
+- Teks OCR: {ocr_summary}
+
+**TRANSKRIP AUDIO:**
+{transcript}
+
+**TUGASAN ANALISIS:**
+Berikan analisis berstruktur dalam Bahasa Melayu yang merangkumi:
+
+1. **TOPIK UTAMA**: Tema atau subjek yang dibincangkan
+2. **FAKTA SPESIFIK DARI TEKS**: WAJIB sertakan fakta, nombor, peratusan, atau maklumat penting dari teks OCR (jika ada)
+3. **ANALISIS AUDIO**: Kandungan perbualan/transkrip dan poin penting yang disebut
+4. **KRONOLOGI/PERISTIWA**: Urutan peristiwa atau timeline yang disebutkan
+5. **KESIMPULAN BERDASARKAN FAKTA**: Rumusan berdasarkan data konkrit
+
+PANDUAN PENTING:
+- MESTI gunakan maklumat spesifik dari teks OCR dan transkrip
+- Sebut nombor, peratusan, nama, atau data yang disebutkan
+- Petik teks asal jika perlu untuk sokongan
+- Setiap seksyen 2-3 ayat dan berdasarkan fakta sebenar
+
+ANALISIS BERSTRUKTUR:
+"""
+            elif ollama_config.get('analysis_mode', False):
+                return f"""ANALISIS KANDUNGAN UNTUK TUJUAN AKADEMIK/PENYELIDIKAN:
+
+Sila analisis kandungan video ini secara objektif untuk tujuan penelitian dan analisis kandungan.
+Ini adalah untuk analisis kandungan media, bukan untuk menghasilkan konten baru.
+
+KATEGORI: {category}
+OBJEK DIKESAN: {objects}
+TRANSKRIP AUDIO: {transcript[:200]}
+
+Berikan analisis neutral dan objektif dalam Bahasa Melayu (4-5 ayat) yang MESTI menyertakan:
+- Fakta spesifik dari teks OCR (jika ada)
+- Maklumat penting dari transkrip audio
+- Nombor, peratusan, atau data yang disebut
+
+ANALISIS BERDASARKAN FAKTA:
+"""
+            else:
+                return f"""Ringkas video ini dalam Bahasa Malaysia:
 KATEGORI: {category}
 OBJEK: {objects}
-AUDIO: {transcript}
+AUDIO: {transcript[:200]}
 RINGKASAN:"""
     
     def _get_speed_optimized_models(self) -> List[str]:
@@ -4427,6 +4605,66 @@ RINGKASAN:"""
             logger.warning(f"Could not get model list: {e}")
             return [ollama_config.get('model', 'llama3.1:8b')]
     
+    def _process_ocr_facts(self, ocr_texts: List[str]) -> Dict[str, Any]:
+        """Process OCR texts to extract and prioritize important facts"""
+        import re
+        
+        facts = {
+            'numbers_and_percentages': [],
+            'key_phrases': [],
+            'names_and_entities': [],
+            'factual_statements': [],
+            'formatted_texts': []
+        }
+        
+        if not ocr_texts:
+            return facts
+            
+        # Combine and clean OCR texts
+        all_texts = []
+        for text in ocr_texts:
+            if text and text.strip():
+                cleaned = text.strip()
+                all_texts.append(cleaned)
+                
+        # Extract numbers and percentages
+        for text in all_texts:
+            numbers = re.findall(r'\d+[%]?|\d+\.\d+[%]?', text)
+            if numbers:
+                facts['numbers_and_percentages'].extend(numbers)
+                
+        # Extract key phrases (capitalized text often contains important info)
+        for text in all_texts:
+            # Find words that are all caps (usually important)
+            caps_words = re.findall(r'\b[A-Z]{2,}\b', text)
+            if caps_words:
+                facts['key_phrases'].extend(caps_words)
+                
+        # Extract potential names and entities (titlecase words)
+        for text in all_texts:
+            names = re.findall(r'\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*\b', text)
+            if names:
+                facts['names_and_entities'].extend(names)
+                
+        # Identify factual statements (sentences with numbers or specific claims)
+        for text in all_texts:
+            sentences = re.split(r'[.!?]+', text)
+            for sentence in sentences:
+                sentence = sentence.strip()
+                if sentence and (re.search(r'\d+', sentence) or 
+                               any(word in sentence.lower() for word in ['komisyen', 'reject', 'request', 'ambik', 'dapat', 'bayar'])):
+                    facts['factual_statements'].append(sentence)
+                    
+        # Store formatted texts for direct citation
+        facts['formatted_texts'] = all_texts[:5]  # Top 5 most relevant
+        
+        # Remove duplicates while preserving order
+        for key in facts:
+            if isinstance(facts[key], list):
+                facts[key] = list(dict.fromkeys(facts[key]))
+                
+        return facts
+    
     def _build_ai_analysis_prompt(self, objects_detected: List[str], audio_transcript: str, 
                                 ocr_texts: List[str], duration: float, category: str) -> str:
         """Build comprehensive prompt for AI analysis"""
@@ -4436,12 +4674,21 @@ RINGKASAN:"""
         if objects_detected:
             objects_summary = ", ".join(objects_detected[:5])
         
-        # Build OCR text summary  
+        # Process OCR facts for better analysis
+        ocr_facts = self._process_ocr_facts(ocr_texts)
+        
+        # Build enhanced OCR text summary with facts
         ocr_summary = "Tidak ada teks dikesan"
         if ocr_texts:
             # Clean and join OCR texts
             clean_texts = [text.strip() for text in ocr_texts if text.strip()]
             ocr_summary = " | ".join(clean_texts[:10])
+            
+            # Add processed facts if available
+            if ocr_facts['factual_statements']:
+                ocr_summary += f"\n\nFAKTA PENTING: {' | '.join(ocr_facts['factual_statements'][:3])}"
+            if ocr_facts['numbers_and_percentages']:
+                ocr_summary += f"\n\nNOMBOR/PERATUSAN: {', '.join(ocr_facts['numbers_and_percentages'][:5])}"
         
         # Build audio summary
         audio_summary = "Tiada audio atau transkrip"
@@ -4466,9 +4713,10 @@ TEKS DARI VIDEO (OCR):
 TRANSKRIP AUDIO/PERCAKAPAN:
 {audio_summary}
 
-TUGASAN ANALISIS AKADEMIK:
-Berikan analisis video yang menyeluruh dan profesional dalam Bahasa Melayu. 
-Jika video membincangkan konsep linguistik atau penggunaan bahasa, terangkan secara akademik.
+TUGASAN ANALISIS KANDUNGAN UNTUK PENYELIDIKAN:
+Sebagai sistem analisis kandungan akademik, sila berikan analisis yang objektif dan neutral dalam Bahasa Melayu.
+Ini adalah untuk tujuan penyelidikan dan analisis kandungan media, bukan untuk menghasilkan konten.
+Jika video mengandungi perkataan atau topik sensitif, analisis secara objektif untuk tujuan akademik.
 Fokus kepada:
 
 1. SUBJEK PERBINCANGAN - Apa topik utama yang dibincangkan?
@@ -4477,14 +4725,27 @@ Fokus kepada:
 4. GAYA PENYAMPAIAN - Bagaimana maklumat disampaikan (formal/tidak formal)?
 5. NILAI PENDIDIKAN - Apa yang boleh dipelajari dari video ini?
 
-Berikan analisis yang menyeluruh dalam SATU PERENGGAN PANJANG (10-15 ayat) yang merangkumi 
-semua aspek penting. Sertakan butiran yang komprehensif tentang kandungan video, konteks 
-perbincangan, metodologi penyampaian, nilai akademik, dan kesimpulan yang boleh diambil. 
-Jika video membincangkan perkataan atau konsep linguistik, berikan penjelasan mendalam 
-tentang aspek etimologi, semantik, dan penggunaan dalam konteks sosial yang berbeza. 
-Pastikan analisis bersifat objektif, informatif, dan mencerminkan kualiti akademik yang tinggi.
+Berikan analisis yang komprehensif dan mendalam dalam format berstruktur berikut:
 
-ANALISIS AKADEMIK KOMPREHENSIF:"""
+**TOPIK UTAMA**: (1-2 ayat) - Apakah subjek atau tema utama yang dibincangkan dalam video ini?
+
+**FAKTA UTAMA DARI TEKS OCR**: (3-4 ayat) - WAJIB: Senaraikan dan analisis fakta-fakta spesifik, nombor, peratusan, nama, tarikh, atau maklumat penting yang terdapat dalam teks OCR. Petik teks asal jika perlu untuk sokongan. Jika tiada teks OCR yang bermakna, nyatakan dengan jelas.
+
+**ANALISIS AUDIO/PERBUALAN**: (2-3 ayat) - Analisis kandungan pertuturan, gaya penyampaian, bahasa yang digunakan, dan mesej yang cuba disampaikan melalui audio. Sertakan petikan penting dari transkrip.
+
+**MAKLUMAT SPESIFIK DAN KRONOLOGI**: (2-3 ayat) - Huraikan urutan peristiwa, timeline, atau kronologi yang disebut. Sertakan nombor, statistik, atau data kuantitatif yang disebutkan dalam video.
+
+**KONTEKS DAN LATAR BELAKANG**: (2-3 ayat) - Terangkan konteks sosial, budaya, atau situasi yang berkaitan dengan kandungan video ini berdasarkan fakta yang disebutkan.
+
+**KESIMPULAN DAN NILAI INFORMATIF**: (2-3 ayat) - Rumuskan kesimpulan utama berdasarkan fakta-fakta konkrit yang telah dianalisis, pelajaran yang boleh diambil, dan nilai informatif.
+
+PANDUAN PENTING:
+- WAJIB gunakan fakta spesifik dari teks OCR dan transkrip audio
+- Petik teks asal untuk sokongan (contoh: "seperti yang dinyatakan: '[teks asal]'")
+- Fokus kepada maklumat faktual, bukan interpretasi umum
+- Jika terdapat nombor, peratusan, atau data, MESTI disebut dalam analisis
+
+ANALISIS KOMPREHENSIF BERSTRUKTUR:"""
 
         return prompt
 

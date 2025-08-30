@@ -17,7 +17,7 @@ import time
 import os
 import hashlib
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 
 # Configuration
 API_BASE_URL = "http://localhost:8088"
@@ -282,6 +282,67 @@ def upload_video_direct(video_path: str) -> Dict[str, Any]:
             print(f"   ❌ ERROR: {str(e)}")
             return {"error": str(e)}
 
+def format_malay_summary(summary: str) -> List[str]:
+    """
+    Smart formatting for Malay AI summaries with proper line breaks and structure
+    
+    Args:
+        summary: Raw AI summary text
+        
+    Returns:
+        List of formatted lines for better readability
+    """
+    if not summary:
+        return ["Tiada summary tersedia"]
+    
+    formatted_lines = []
+    
+    # First, split by actual newlines if they exist (from AI response)
+    lines = summary.split('\n')
+    
+    for line in lines:
+        line = line.strip()
+        if not line:
+            # Keep empty lines as separators
+            if formatted_lines and formatted_lines[-1] != "":
+                formatted_lines.append("")
+            continue
+        
+        # Check if this is a numbered section header (1. TOPIK UTAMA, 2. FAKTA, etc.)
+        if line.startswith(tuple(f"{i}." for i in range(1, 10))):
+            # Add empty line before new section (except first one)
+            if formatted_lines and formatted_lines[-1] != "":
+                formatted_lines.append("")
+            formatted_lines.append(line)
+            continue
+        
+        # Check if this line starts with a bullet point
+        if line.startswith('- '):
+            formatted_lines.append(line)
+            continue
+        
+        # For regular text, check if it's too long and needs wrapping
+        if len(line) > 70:
+            import textwrap
+            wrapped = textwrap.wrap(line, width=65)
+            formatted_lines.extend(wrapped)
+        else:
+            formatted_lines.append(line)
+    
+    # Remove consecutive empty lines (keep only one)
+    cleaned_lines = []
+    prev_empty = False
+    for line in formatted_lines:
+        if line == "":
+            if not prev_empty:
+                cleaned_lines.append(line)
+                prev_empty = True
+        else:
+            cleaned_lines.append(line)
+            prev_empty = False
+    
+    return cleaned_lines
+
 def explain_response(response: Dict[str, Any]):
     """
     Terangkan maksud setiap field dalam response
@@ -454,10 +515,9 @@ def explain_response(response: Dict[str, Any]):
         print(f"\n🤖 AI SUMMARY (Bahasa Melayu):")
         print("   " + "="*60)
         
-        # Split long summaries into readable lines
-        import textwrap
-        wrapped_lines = textwrap.wrap(malay_summary, width=70)
-        for line in wrapped_lines:
+        # Use smart formatting for better readability
+        formatted_lines = format_malay_summary(malay_summary)
+        for line in formatted_lines:
             print(f"   {line}")
         
         print("   " + "="*60)

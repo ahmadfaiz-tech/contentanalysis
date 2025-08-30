@@ -38,14 +38,28 @@ def _get_pipeline():
             AVAILABLE_MODELS['transformers_attempted'] = True
     return _pipeline_function
 
-# Sentence Transformers for embeddings
-try:
-    from sentence_transformers import SentenceTransformer
-    AVAILABLE_MODELS['sentence_transformer'] = True
-    logger.info("✓ Sentence transformers available")
-except ImportError:
-    AVAILABLE_MODELS['sentence_transformer'] = False
-    logger.warning("✗ Sentence transformers not available")
+# Sentence Transformers for embeddings - LAZY LOADING to prevent TF import issues
+AVAILABLE_MODELS['sentence_transformer'] = False
+_sentence_transformer_module = None
+
+def _get_sentence_transformer():
+    """Lazy load SentenceTransformer only when needed to prevent TF import crashes"""
+    global _sentence_transformer_module, AVAILABLE_MODELS
+    if _sentence_transformer_module is None and not AVAILABLE_MODELS.get('sentence_transformer_attempted'):
+        try:
+            from sentence_transformers import SentenceTransformer
+            _sentence_transformer_module = SentenceTransformer
+            AVAILABLE_MODELS['sentence_transformer'] = True
+            logger.info("✓ Sentence transformers loaded successfully")
+        except ImportError as e:
+            AVAILABLE_MODELS['sentence_transformer'] = False
+            logger.warning(f"✗ Sentence transformers not available: {e}")
+        except Exception as e:
+            AVAILABLE_MODELS['sentence_transformer'] = False
+            logger.warning(f"✗ Sentence transformers failed to load (TF compatibility issue): {e}")
+        finally:
+            AVAILABLE_MODELS['sentence_transformer_attempted'] = True
+    return _sentence_transformer_module
 
 # Language Detection
 try:
@@ -291,13 +305,16 @@ class EnhancedAnalyzer:
                 logger.error(f"Failed to load zero-shot classifier: {e}")
                 AVAILABLE_MODELS['zero_shot'] = False
                 
-        # Sentence transformer for embeddings
-        if AVAILABLE_MODELS.get('sentence_transformer'):
+        # Sentence transformer for embeddings - LAZY LOADING
+        sentence_transformer_class = _get_sentence_transformer()
+        if sentence_transformer_class is not None:
             try:
-                self.models['sentence_transformer'] = SentenceTransformer('all-MiniLM-L6-v2')
+                self.models['sentence_transformer'] = sentence_transformer_class('all-MiniLM-L6-v2')
                 logger.success("Sentence transformer initialized")
+                AVAILABLE_MODELS['sentence_transformer'] = True
             except Exception as e:
-                logger.error(f"Failed to load sentence transformer: {e}")
+                logger.error(f"Failed to load sentence transformer model: {e}")
+                AVAILABLE_MODELS['sentence_transformer'] = False
                 
         # Sentiment analyzer
         if AVAILABLE_MODELS.get('sentiment'):

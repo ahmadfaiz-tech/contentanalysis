@@ -47,19 +47,25 @@
     },
     "ollama": {
         "enabled": true,
-        "model": "llama3.1:8b",
-        "speed_optimized_models": ["llama3.1:8b", "qwen2.5:7b", "mistral:7b", "phi3:3.8b"],
-        "fallback_models": ["qwen2.5:14b", "llama3.1:70b", "qwen2.5:32b", "mistral-large:22b"],
+        "model": "qwen2.5:14b",
+        "speed_optimized_models": ["qwen2.5:14b", "llama3:latest", "qwen2.5:32b", "llama3.1:8b"],
+        "fallback_models": ["llama3:latest", "qwen2.5:32b", "gpt-oss:20b"],
+        "analysis_mode": true,
+        "academic_disclaimer": true,
+        "content_analysis_focus": true,
+        "detailed_analysis_mode": true,
+        "comprehensive_summaries": true,
         "host": "http://localhost:11434",
-        "temperature": 0.3,
-        "max_tokens": 1000,
-        "timeout": 30,
+        "temperature": 0.2,
+        "max_tokens": 2500,
+        "timeout": 60,
         "performance": {
-            "prioritize_speed": true,
+            "prioritize_speed": false,
+            "prioritize_detail": true,
             "use_gpu": true,
-            "max_memory_gb": 8,
-            "context_length": 4096,
-            "num_predict": 512
+            "max_memory_gb": 16,
+            "context_length": 16384,
+            "num_predict": 2000
         }
     },
     "custom_labels": [

@@ -44,6 +44,15 @@ try:
 except ImportError:
     BLIP_AVAILABLE = False
 
+# Optional Ollama import for AI-powered summaries
+try:
+    import ollama
+    OLLAMA_AVAILABLE = True
+    logger.info("Ollama client loaded successfully for AI summaries")
+except ImportError:
+    OLLAMA_AVAILABLE = False
+    logger.warning("Ollama not available - AI summaries will use fallback methods")
+
 # Try to import OCR libraries (same as video analyzer)
 OCR_BACKEND = None
 
@@ -1811,201 +1820,186 @@ class ImageAnalyzer:
         else:
             return "kandungan yang menarik"
     
-    def _generate_vehicles_summary(self, labels: dict, caption: str, main_subject: dict, extracted_text: str = None, category: str = "vehicles") -> str:
-        """Generate summary for vehicle/automotive/racing content"""
-        parts = []
-        
-        # Determine vehicle type from caption and labels
-        caption_lower = caption.lower() if caption else ""
-        vehicle_type = self._identify_vehicle_type(caption_lower, labels)
-        
-        parts.append(f"Gambar ini menunjukkan {vehicle_type}")
-        
-        # Add brand information if available
-        brand = self._extract_vehicle_brand(caption_lower, extracted_text)
-        if brand:
-            parts.append(f"jenama {brand}")
-        
-        # Add racing context if detected
-        if any(word in category.lower() for word in ["racing", "formula", "f1"]):
-            parts.append("dalam konteks perlumbaan automotif")
-        elif "sports car" in category.lower():
-            parts.append("kereta sukan")
-            
-        # Add extracted text context (like sponsors/branding)
-        if extracted_text and extracted_text.strip():
-            text_lower = extracted_text.lower()
-            if "petronas" in text_lower:
-                parts.append("dengan penajaan PETRONAS")
-            elif "shell" in text_lower:
-                parts.append("dengan penajaan Shell")
-            elif any(sponsor in text_lower for sponsor in ["honda", "toyota", "ferrari", "mclaren"]):
-                parts.append("dengan branding automotif")
-                
-        return ". ".join(parts) + "."
-    
-    def _generate_scifi_summary(self, labels: dict, caption: str, main_subject: dict, extracted_text: str = None, category: str = "science fiction") -> str:
-        """Generate summary for science fiction/alien content"""
-        parts = []
-        
-        if "alien" in category.lower() or "extraterrestrial" in category.lower():
-            parts.append("Gambar ini menunjukkan makhluk asing atau makhluk luar angkasa")
-        elif "ufo" in category.lower():
-            parts.append("Gambar ini menunjukkan objek terbang yang tidak dikenali (UFO)")
-        elif "space" in category.lower():
-            parts.append("Gambar ini menunjukkan kandungan berkaitan ruang angkasa")
-        else:
-            parts.append("Gambar ini menunjukkan kandungan fiksyen sains")
-            
-        # Add context from caption
-        if caption:
-            caption_lower = caption.lower()
-            if "large eyes" in caption_lower:
-                parts.append("dengan ciri mata besar")
-            if "spaceship" in caption_lower or "spacecraft" in caption_lower:
-                parts.append("bersama kapal angkasa")
-                
-        parts.append("dalam konteks fiksyen sains dan imaginasi kreatif")
-        
-        return ". ".join(parts) + "."
-    
-    def _generate_prehistoric_summary(self, labels: dict, caption: str, main_subject: dict, extracted_text: str = None, category: str = "prehistoric") -> str:
-        """Generate summary for prehistoric/dinosaur content"""
-        parts = []
-        
-        if "dinosaur" in category.lower():
-            parts.append("Gambar ini menunjukkan dinosaur atau replika dinosaur")
-        elif "fossil" in category.lower():
-            parts.append("Gambar ini menunjukkan fosil atau sisa-sisa purba")
-        else:
-            parts.append("Gambar ini menunjukkan kandungan prasejarah")
-            
-        # Add educational context
-        if extracted_text and any(word in extracted_text.lower() for word in ["museum", "exhibition", "display"]):
-            parts.append("dalam konteks pameran muzium atau pendidikan")
-        else:
-            parts.append("berkaitan dengan sejarah purba dan paleontologi")
-            
-        return ". ".join(parts) + "."
-    
     def _generate_dynamic_summary(self, labels: dict, caption: str, main_subject: dict, category: str, extracted_text: str = None) -> str:
-        """Generate summary for any dynamic category detected by zero-shot"""
-        parts = []
+        """Generate AI-powered summary for any category using Ollama"""
+        # Try Ollama first for intelligent summary
+        if OLLAMA_AVAILABLE:
+            try:
+                ai_summary = self._generate_ollama_summary(labels, caption, main_subject, category, extracted_text)
+                if ai_summary:
+                    return ai_summary
+            except Exception as e:
+                logger.warning(f"Ollama summary generation failed: {e}")
         
-        # Start with generic description
-        if main_subject["type"] == "human":
-            if main_subject["subject"]:
-                parts.append(f"Gambar ini menunjukkan seorang {main_subject['subject']}")
-            else:
-                parts.append("Gambar ini menunjukkan seseorang")
-                
-            if main_subject["action"]:
-                parts.append(f"sedang {main_subject['action']}")
-                
-        elif main_subject["type"] == "animal":
-            if main_subject["subject"]:
-                parts.append(f"Gambar ini menunjukkan seekor {main_subject['subject']}")
-            else:
-                parts.append("Gambar ini menunjukkan haiwan")
-        else:
-            # Use improved caption translation for objects
-            if caption and len(caption) > 5:
-                translated_caption = self._enhanced_caption_translate(caption, category)
-                parts.append(f"Gambar ini menunjukkan {translated_caption}")
-            else:
-                parts.append(f"Gambar ini menunjukkan kandungan berkaitan {category}")
-        
-        # Add category context
-        if category != "other":
-            parts.append(f"dalam konteks {self._translate_category(category)}")
+        # Fallback to general summary if Ollama fails
+        return self._generate_general_summary(labels, caption, main_subject, category, extracted_text)
+    
+    def _generate_ollama_summary(self, labels: dict, caption: str, main_subject: dict, category: str, extracted_text: str = None) -> Optional[str]:
+        """Generate AI-powered summary using Ollama"""
+        try:
+            # Prepare context for Ollama
+            context_parts = []
             
-        return ". ".join(parts) + "."
-    
-    def _identify_vehicle_type(self, caption: str, labels: dict) -> str:
-        """Identify specific vehicle type from caption and labels"""
-        if "f1" in caption or "formula" in caption:
-            return "kereta lumba Formula 1"
-        elif "racing" in caption or any("racing" in label.lower() for label in labels.keys()):
-            return "kereta lumba"
-        elif "mercedes" in caption or "bmw" in caption or "toyota" in caption:
-            return "kereta mewah"
-        elif "truck" in caption:
-            return "trak"
-        elif "bus" in caption:
-            return "bas"
-        elif "motorcycle" in caption:
-            return "motosikal"
-        else:
-            return "kenderaan"
-    
-    def _extract_vehicle_brand(self, caption: str, extracted_text: str = None) -> str:
-        """Extract vehicle brand from caption or text"""
-        text_to_check = f"{caption} {extracted_text or ''}".lower()
-        
-        brands = {
-            "mercedes": "Mercedes",
-            "bmw": "BMW", 
-            "toyota": "Toyota",
-            "honda": "Honda",
-            "ferrari": "Ferrari",
-            "mclaren": "McLaren",
-            "red bull": "Red Bull",
-            "aston martin": "Aston Martin"
-        }
-        
-        for brand_key, brand_name in brands.items():
-            if brand_key in text_to_check:
-                return brand_name
+            # Add caption if available
+            if caption:
+                context_parts.append(f"Caption: {caption}")
+            
+            # Add top labels
+            if labels:
+                top_labels = sorted(labels.items(), key=lambda x: x[1], reverse=True)[:5]
+                labels_text = ", ".join([label for label, _ in top_labels])
+                context_parts.append(f"Detected objects/concepts: {labels_text}")
+            
+            # Add category
+            context_parts.append(f"Category: {category}")
+            
+            # Add extracted text if available
+            if extracted_text:
+                context_parts.append(f"Text in image: {extracted_text[:200]}")
+            
+            # Build prompt
+            context = "\n".join(context_parts)
+            # Check if analysis mode is enabled
+            ollama_config = self.config.get('ollama', {})
+            if ollama_config.get('detailed_analysis_mode', False):
+                prompt = f"""ANALISIS KOMPREHENSIF GAMBAR UNTUK PENYELIDIKAN AKADEMIK:
+
+Sila berikan analisis mendalam terhadap gambar ini untuk tujuan akademik dan penelitian kandungan media.
+
+{context}
+
+**TUGASAN ANALISIS BERSTRUKTUR:**
+Berikan analisis dalam format berikut dalam Bahasa Melayu:
+
+**DESKRIPSI VISUAL UTAMA**: (2-3 ayat) Huraikan elemen visual utama, objek, atau subjek yang dominan dalam gambar.
+
+**KOMPOSISI DAN ELEMEN**: (2-3 ayat) Analisis komposisi gambar, warna, pencahayaan, dan elemen artistik atau teknikal yang ketara.
+
+**KANDUNGAN TEKS DAN MAKLUMAT**: (1-2 ayat) Jika ada teks, logo, atau maklumat bertulis, huraikan kandungan dan konteksnya.
+
+**KONTEKS DAN INTERPRETASI**: (2-3 ayat) Berikan interpretasi konteks gambar, situasi, atau mesej yang cuba disampaikan.
+
+**NILAI INFORMATIF**: (1-2 ayat) Rumuskan nilai informatif, pendidikan, atau komunikatif daripada gambar ini.
+
+Pastikan analisis objektif, berasaskan fakta visual, dan menyeluruh.
+
+ANALISIS BERSTRUKTUR:
+"""
+            elif ollama_config.get('analysis_mode', False):
+                prompt = f"""ANALISIS KANDUNGAN GAMBAR UNTUK TUJUAN AKADEMIK/PENYELIDIKAN:
+
+Sila analisis kandungan gambar ini secara objektif untuk tujuan penelitian dan analisis kandungan media.
+Ini adalah untuk analisis kandungan visual, bukan untuk menghasilkan konten baru.
+Jika gambar mengandungi elemen atau teks yang sensitif, analisis secara neutral dan objektif.
+
+{context}
+
+Berikan ringkasan descriptif dan neutral dalam Bahasa Melayu (2-3 perenggan) yang menerangkan:
+1. Kandungan visual utama dan objek yang dikesan
+2. Elemen teks atau maklumat bertulis (jika ada)
+3. Konteks dan interpretasi keseluruhan gambar
+
+RINGKASAN KOMPREHENSIF:
+"""
+            else:
+                prompt = f"""Analyze this image and provide a natural summary in Bahasa Melayu (Malay).
+
+{context}
+
+Generate a descriptive and natural summary in Bahasa Melayu that describes what is shown in the image. 
+The summary should be 2-3 paragraphs and sound natural, not robotic.
+Do not use phrases like 'Gambar ini menunjukkan' repeatedly.
+Be creative and descriptive.
+
+Detailed Summary in Bahasa Melayu:"""
+            
+            # Get Ollama response
+            response = ollama.generate(
+                model=self.config.get('ollama', {}).get('model', 'llama3.1:8b'),
+                prompt=prompt,
+                options={
+                    "temperature": 0.7,
+                    "top_p": 0.9,
+                    "num_predict": ollama_config.get('performance', {}).get('num_predict', 2000),
+                    "stop": ["END_ANALYSIS", "###"],
+                }
+            )
+            
+            if response and 'response' in response:
+                summary = response['response'].strip()
                 
+                # Clean up the summary
+                summary = summary.replace('\n', ' ').strip()
+                
+                # Ensure it ends with a period
+                if summary and not summary.endswith('.'):
+                    summary += '.'
+                
+                logger.info(f"✓ Ollama generated summary: {summary[:100]}...")
+                return summary
+            
+        except Exception as e:
+            logger.error(f"Ollama summary generation error: {e}")
+        
         return None
     
-    def _enhanced_caption_translate(self, caption: str, category: str) -> str:
-        """Enhanced caption translation with category awareness"""
-        if not caption:
-            return f"kandungan {category}"
+    def _generate_vehicles_summary(self, labels: dict, caption: str, main_subject: dict, extracted_text: str, category: str) -> str:
+        """Generate summary for vehicle/automotive categories"""
+        if OLLAMA_AVAILABLE:
+            # Build specific context for vehicles
+            vehicle_prompt = f"""ANALISIS GAMBAR KENDERAAN UNTUK TUJUAN PENELITIAN:
+
+Sila analisis gambar kenderaan ini secara objektif untuk tujuan analisis kandungan.
+Caption: {caption}
+Category: {category}
+
+Berikan deskripsi neutral tentang kenderaan, jenis, dan ciri-ciri penting dalam Bahasa Melayu:
+"""
             
-        caption_lower = caption.lower()
+            try:
+                response = ollama.generate(
+                    model=self.config.get('ollama', {}).get('model', 'llama3.1:8b'),
+                    prompt=vehicle_prompt,
+                    options={"temperature": 0.7, "num_predict": 100}
+                )
+                if response and 'response' in response:
+                    return response['response'].strip()
+            except:
+                pass
         
-        # Vehicle translations
-        if any(word in category.lower() for word in ["vehicle", "racing", "automotive"]):
-            if "mercedes" in caption_lower and "mp4" in caption_lower:
-                return "kereta Mercedes MP4"
-            elif "f1" in caption_lower:
-                return "kereta lumba F1"
-            elif "racing" in caption_lower:
-                return "kereta perlumbaan"
-                
-        # Use existing translation as fallback
-        return self._simple_caption_translate(caption)
+        # Fallback
+        if "formula" in category.lower() or "f1" in str(labels).lower():
+            return "Gambar menunjukkan kereta lumba Formula 1 atau kenderaan perlumbaan berkelajuan tinggi."
+        elif "car" in caption.lower():
+            return "Gambar menunjukkan sebuah kereta atau kenderaan bermotor."
+        else:
+            return "Gambar menunjukkan kenderaan atau elemen automotif."
     
-    def _translate_category(self, category: str) -> str:
-        """Translate category names to Malay"""
-        category_translations = {
-            "vehicles": "kenderaan",
-            "racing": "perlumbaan", 
-            "automotive": "automotif",
-            "sports": "sukan",
-            "entertainment": "hiburan",
-            "science fiction": "fiksyen sains",
-            "alien": "makhluk asing",
-            "prehistoric": "prasejarah",
-            "dinosaur": "dinosaur",
-            "technology": "teknologi",
-            "business": "perniagaan",
-            "education": "pendidikan",
-            "health": "kesihatan"
-        }
+    def _generate_scifi_summary(self, labels: dict, caption: str, main_subject: dict, extracted_text: str, category: str) -> str:
+        """Generate summary for science fiction/alien categories"""
+        if OLLAMA_AVAILABLE:
+            try:
+                ai_summary = self._generate_ollama_summary(labels, caption, main_subject, category, extracted_text)
+                if ai_summary:
+                    return ai_summary
+            except:
+                pass
         
-        # Try exact match first
-        if category.lower() in category_translations:
-            return category_translations[category.lower()]
-            
-        # Try partial matches
-        for eng, malay in category_translations.items():
-            if eng in category.lower():
-                return malay
-                
-        return category  # Return original if no translation found
+        # Fallback
+        return "Gambar menunjukkan elemen sains fiksyen, makhluk asing atau konsep futuristik."
+    
+    def _generate_prehistoric_summary(self, labels: dict, caption: str, main_subject: dict, extracted_text: str, category: str) -> str:
+        """Generate summary for prehistoric/dinosaur categories"""
+        if OLLAMA_AVAILABLE:
+            try:
+                ai_summary = self._generate_ollama_summary(labels, caption, main_subject, category, extracted_text)
+                if ai_summary:
+                    return ai_summary
+            except:
+                pass
+        
+        # Fallback
+        return "Gambar menunjukkan dinosaur, makhluk prasejarah atau elemen zaman purba."
 
 
 if __name__ == "__main__":

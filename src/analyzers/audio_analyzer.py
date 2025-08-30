@@ -9,10 +9,20 @@ import json
 import tempfile
 import requests
 import hashlib
+import time
 from typing import Dict, List, Tuple, Optional, Any
 from pathlib import Path
 
 from loguru import logger
+
+# Try to import Ollama for AI summaries
+try:
+    import ollama
+    OLLAMA_AVAILABLE = True
+    logger.info("Ollama available for AI summary generation")
+except ImportError:
+    OLLAMA_AVAILABLE = False
+    logger.warning("Ollama not available - AI summaries will not be generated")
 
 # Try to import audio processing libraries
 try:
@@ -88,10 +98,16 @@ except Exception as e:
 class AudioAnalyzer:
     """Advanced audio analysis for music vs speech classification and content extraction"""
     
-    def __init__(self):
+    def __init__(self, config: Optional[Dict[str, Any]] = None):
         self.whisper_model = None
         self.sr_recognizer = None
         self.advanced_audio_available = ADVANCED_AUDIO_AVAILABLE
+        
+        # Load configuration
+        if config is None:
+            config = self._load_config()
+        self.config = config
+        
         self._initialize_models()
         
         # Advanced audio classification thresholds
@@ -332,15 +348,19 @@ class AudioAnalyzer:
                     "music_analysis": music_content if not music_error else {"error": music_error}
                 }
             
-            # Step 3: Calculate file hash for deduplication
+            # Step 3: Generate AI summary for audio content
+            malay_summary = self._generate_audio_ai_summary(content, audio_type, classification_confidence, audio_path)
+            
+            # Step 4: Calculate file hash for deduplication
             file_hash = self._calculate_file_hash(audio_path)
             
-            # Step 4: Build result
+            # Step 5: Build result
             result = {
                 "has_audio": True,
                 "audio_type": audio_type,
                 "classification_confidence": classification_confidence,
                 "content": content,
+                "malay_summary": malay_summary,
                 "file_hash": file_hash,
                 "file_path": audio_path
             }
@@ -1672,3 +1692,279 @@ class AudioAnalyzer:
             logger.error(f"Music processing error: {e}")
             
         return content, error
+    
+    def _load_config(self) -> Dict[str, Any]:
+        """Load configuration from models.json"""
+        try:
+            config_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "config", "models.json")
+            with open(config_path, "r") as f:
+                return json.load(f)
+        except Exception as e:
+            logger.warning(f"Failed to load configuration: {e}")
+            return {}
+    
+    def _generate_ollama_summary(self, transcript: str, audio_type: str, 
+                                classification_confidence: float, metadata: Optional[Dict[str, Any]] = None) -> Optional[str]:
+        """Generate AI summary using Ollama for audio content"""
+        
+        if not OLLAMA_AVAILABLE:
+            logger.debug("Ollama not available for AI summary generation")
+            return None
+            
+        ollama_config = self.config.get('ollama', {})
+        if not ollama_config.get('enabled', True):
+            logger.debug("Ollama disabled in configuration")
+            return None
+        
+        if not transcript or len(transcript.strip()) < 10:
+            logger.debug("Transcript too short for meaningful AI summary")
+            return None
+            
+        try:
+            logger.info("🤖 Generating AI summary for audio content...")
+            
+            # Build comprehensive prompt for audio analysis
+            prompt = self._build_audio_analysis_prompt(transcript, audio_type, classification_confidence, metadata)
+            
+            # Get speed-optimized models from config
+            models_to_try = self._get_audio_models()
+            
+            performance_config = ollama_config.get('performance', {})
+            max_tokens = performance_config.get('num_predict', 2000)
+            timeout = ollama_config.get('timeout', 60)
+            temperature = ollama_config.get('temperature', 0.2)
+            
+            # Try each model until one succeeds
+            for model_name in models_to_try:
+                logger.debug(f"🤖 Trying model: {model_name}")
+                
+                start_time = time.time()
+                
+                try:
+                    response = ollama.generate(
+                        model=model_name,
+                        prompt=prompt,
+                        options={
+                            "temperature": temperature,
+                            "top_p": 0.9,
+                            "num_predict": max_tokens,
+                            "num_ctx": performance_config.get('context_length', 16384),
+                            "num_gpu": 1 if performance_config.get('use_gpu', True) else 0,
+                        }
+                    )
+                    
+                    processing_time = time.time() - start_time
+                    
+                    if not response or not response.get('response'):
+                        logger.warning(f"Model {model_name} returned empty response")
+                        continue
+                    
+                    ai_summary = response['response'].strip()
+                    
+                    # Quick refusal check
+                    if any(word in ai_summary.lower() for word in ['cannot', 'inappropriate', 'unable']):
+                        logger.warning(f"Model {model_name} refused to analyze - trying next model")
+                        continue
+                    
+                    logger.success(f"✓ AI summary generated in {processing_time:.2f}s using {model_name}")
+                    logger.info(f"📝 Summary preview: {ai_summary[:100]}...")
+                    
+                    # Clean and format the AI summary for better readability
+                    cleaned_summary = self._clean_ai_summary_formatting(ai_summary)
+                    
+                    return cleaned_summary
+                    
+                except Exception as e:
+                    logger.warning(f"Model {model_name} failed: {e}")
+                    continue
+            
+            # All models failed
+            logger.warning("All models failed to generate AI summary")
+            return None
+            
+        except Exception as e:
+            logger.error(f"AI summary generation failed: {e}")
+            return None
+    
+    def _build_audio_analysis_prompt(self, transcript: str, audio_type: str, 
+                                   classification_confidence: float, metadata: Optional[Dict[str, Any]] = None) -> str:
+        """Build comprehensive prompt for audio analysis"""
+        
+        # Get basic metadata
+        duration = metadata.get('duration', 0) if metadata else 0
+        file_size = metadata.get('file_size', 0) if metadata else 0
+        
+        # Build enhanced prompt similar to video analyzer
+        prompt = f"""ANALISIS KOMPREHENSIF KANDUNGAN AUDIO UNTUK PENYELIDIKAN:
+
+Sila berikan analisis mendalam terhadap audio ini untuk tujuan akademik dan penelitian kandungan media.
+
+**DATA AUDIO:**
+- Jenis Audio: {audio_type} (keyakinan: {classification_confidence:.2f})
+- Durasi: {duration:.1f} saat
+- Saiz Fail: {file_size} bytes
+
+**TRANSKRIP AUDIO:**
+{transcript}
+
+**TUGASAN ANALISIS:**
+Berikan analisis berstruktur dalam Bahasa Melayu yang merangkumi:
+
+1. **TOPIK UTAMA**: Tema atau subjek yang dibincangkan dalam audio
+2. **FAKTA SPESIFIK DARI TRANSKRIP**: WAJIB sertakan fakta, nombor, peratusan, atau maklumat penting dari transkrip
+3. **ANALISIS KANDUNGAN**: Poin-poin penting yang disebut dan mesej yang disampaikan
+4. **KRONOLOGI/PERISTIWA**: Urutan peristiwa atau timeline yang disebutkan (jika ada)
+5. **KESIMPULAN BERDASARKAN FAKTA**: Rumusan berdasarkan data konkrit dari audio
+
+PANDUAN PENTING:
+- MESTI gunakan maklumat spesifik dari transkrip audio
+- Sebut nombor, peratusan, nama, atau data yang disebutkan
+- Petik teks asal jika perlu untuk sokongan
+- Setiap seksyen 2-3 ayat dan berdasarkan fakta sebenar
+- Analisis mestilah berdasarkan kandungan sebenar audio yang didengar
+
+ANALISIS BERSTRUKTUR:"""
+
+        return prompt
+    
+    def _get_audio_models(self) -> List[str]:
+        """Get list of models to try for audio analysis"""
+        ollama_config = self.config.get('ollama', {})
+        
+        # Use speed-optimized models if available, otherwise fallback
+        models = ollama_config.get('speed_optimized_models', [])
+        if not models:
+            models = ollama_config.get('fallback_models', [])
+        if not models:
+            models = [ollama_config.get('model', 'qwen2.5:14b')]
+            
+        return models
+    
+    def _generate_audio_ai_summary(self, content: Dict[str, Any], audio_type: str, 
+                                  classification_confidence: float, audio_path: str) -> Optional[str]:
+        """Generate AI summary for audio content by extracting transcript and calling Ollama"""
+        try:
+            # Extract transcript from different content structures
+            transcript = self._extract_transcript_from_content(content)
+            
+            if not transcript:
+                logger.debug("No transcript found in content for AI summary generation")
+                return None
+            
+            # Get file metadata for enhanced analysis
+            metadata = {
+                'duration': 0,
+                'file_size': os.path.getsize(audio_path) if os.path.exists(audio_path) else 0
+            }
+            
+            # Try to get duration from audio file using librosa
+            try:
+                if LIBROSA_AVAILABLE:
+                    y, sr = librosa.load(audio_path, duration=1)  # Load just 1 second to get info
+                    full_duration = librosa.get_duration(path=audio_path)
+                    metadata['duration'] = full_duration
+                    logger.debug(f"Audio duration detected: {full_duration:.1f}s")
+            except Exception as e:
+                logger.debug(f"Failed to get audio duration: {e}")
+            
+            # Generate AI summary using the extracted transcript
+            ai_summary = self._generate_ollama_summary(
+                transcript=transcript,
+                audio_type=audio_type,
+                classification_confidence=classification_confidence,
+                metadata=metadata
+            )
+            
+            return ai_summary
+            
+        except Exception as e:
+            logger.error(f"Failed to generate audio AI summary: {e}")
+            return None
+    
+    def _extract_transcript_from_content(self, content: Dict[str, Any]) -> Optional[str]:
+        """Extract transcript text from various content structures"""
+        
+        # Handle mixed content (low confidence classification)
+        if content.get("mixed_content"):
+            # Try speech analysis first
+            speech_analysis = content.get("speech_analysis", {})
+            if speech_analysis and not speech_analysis.get("error"):
+                transcript = speech_analysis.get("transcript")
+                if transcript and len(transcript.strip()) > 10:
+                    logger.debug(f"Using transcript from speech analysis: {len(transcript)} chars")
+                    return transcript.strip()
+            
+            # Try music analysis speech fallback
+            music_analysis = content.get("music_analysis", {})
+            if music_analysis and not music_analysis.get("error"):
+                speech_fallback = music_analysis.get("speech_fallback", {})
+                if speech_fallback:
+                    transcript = speech_fallback.get("transcript")
+                    if transcript and len(transcript.strip()) > 10:
+                        logger.debug(f"Using transcript from music speech fallback: {len(transcript)} chars")
+                        return transcript.strip()
+        
+        # Handle direct speech content
+        elif content.get("transcript"):
+            transcript = content.get("transcript")
+            if transcript and len(transcript.strip()) > 10:
+                logger.debug(f"Using direct transcript: {len(transcript)} chars")
+                return transcript.strip()
+        
+        # Handle speech fallback in music content
+        elif content.get("speech_fallback"):
+            speech_fallback = content.get("speech_fallback", {})
+            transcript = speech_fallback.get("transcript")
+            if transcript and len(transcript.strip()) > 10:
+                logger.debug(f"Using transcript from speech fallback: {len(transcript)} chars")
+                return transcript.strip()
+        
+        logger.debug("No suitable transcript found in content")
+        return None
+    
+    def _clean_ai_summary_formatting(self, ai_summary: str) -> str:
+        """Clean and format AI summary for better readability"""
+        if not ai_summary:
+            return ai_summary
+            
+        try:
+            # Remove all ** markdown bold formatting
+            cleaned_summary = ai_summary.replace('**', '')
+            
+            import re
+            
+            # Ensure there's a line break after the main title
+            if 'ANALISIS KOMPREHENSIF KANDUNGAN AUDIO' in cleaned_summary:
+                cleaned_summary = cleaned_summary.replace(
+                    'ANALISIS KOMPREHENSIF KANDUNGAN AUDIO',
+                    'ANALISIS KOMPREHENSIF KANDUNGAN AUDIO\n\n'
+                )
+            
+            # Add line breaks before each numbered point (1., 2., 3., etc.)
+            # This will separate each section clearly
+            pattern = r'(\s)(\d+\.\s*[A-Z][A-Z\s]+?)(\n|[A-Z])'
+            cleaned_summary = re.sub(pattern, r'\1\n\2\3', cleaned_summary)
+            
+            # More aggressive approach: find numbered points and ensure line break before them
+            # Pattern matches "text1. TITLE" and becomes "text\n\n1. TITLE"
+            pattern = r'([a-z\.])(\d+\.\s*[A-Z][A-Z\s]*[A-Z])'
+            cleaned_summary = re.sub(pattern, r'\1\n\n\2', cleaned_summary)
+            
+            # Add line breaks after numbered point titles
+            # Pattern: "1. TOPIK UTAMA Topik utama" becomes "1. TOPIK UTAMA\nTopik utama"
+            pattern = r'(\d+\.\s*[A-Z][A-Z\s]+?)([A-Z][a-z])'
+            cleaned_summary = re.sub(pattern, r'\1\n\2', cleaned_summary)
+            
+            # Clean up multiple consecutive newlines (more than 2)
+            cleaned_summary = re.sub(r'\n{3,}', '\n\n', cleaned_summary)
+            
+            # Strip extra whitespace and return
+            cleaned_summary = cleaned_summary.strip()
+            
+            logger.debug(f"AI summary formatting cleaned: {len(cleaned_summary)} chars")
+            return cleaned_summary
+            
+        except Exception as e:
+            logger.warning(f"Failed to clean AI summary formatting: {e}")
+            # Return original if cleaning fails
+            return ai_summary.replace('**', '') if ai_summary else ai_summary

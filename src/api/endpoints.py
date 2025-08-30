@@ -417,6 +417,7 @@ async def analyze_audio(
             category=results.get("audio_type", "unknown"),
             processing_time=processing_time,
             metadata=results.get("metadata", {}),
+            malay_summary=results.get("malay_summary"),  # Include Malay audio summary
             audio_analysis=results.get("content", {}),
             extracted_texts=results.get("transcription", []) if isinstance(results.get("transcription"), list) else [results.get("transcription", "")] if results.get("transcription") else [],
             message="Audio analysis completed successfully"
