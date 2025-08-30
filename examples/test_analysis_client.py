@@ -259,46 +259,121 @@ def analyze_file(file_path: Path, file_type: str) -> Dict[str, Any]:
         print(f"❌ Error: {str(e)}")
         return {"error": str(e)}
 
+def format_json(data: Dict[str, Any]) -> str:
+    """Format JSON supaya senang baca"""
+    return json.dumps(data, indent=2, ensure_ascii=False)
+
+def display_raw_response(result: Dict[str, Any]):
+    """Display raw JSON response"""
+    print(f"\n📄 FULL API RESPONSE")
+    print("═" * 60)
+    print("\nRaw JSON response:")
+    print(format_json(result))
+
 def display_analysis_results(result: Dict[str, Any]):
-    """Display analysis results dalam clean format"""
-    print(f"\n📊 ANALYSIS RESULTS")
-    print("═" * 50)
+    """Display analysis results dalam format lengkap seperti test_upload_video.py"""
+    print(f"\n📊 PENJELASAN RESPONSE")
+    print("═" * 60)
     
     if result.get("error"):
-        print(f"❌ Analysis failed: {result['error']}")
+        print(f"❌ Analysis GAGAL: {result['error']}")
         return
     
-    # Basic info
-    if result.get("success"):
-        print("✅ Status: SUCCESS")
+    # Check success status
+    success = result.get('success', False)
+    if success:
+        print("✅ Analysis BERJAYA!\n")
+    else:
+        print("❌ Analysis tidak berjaya (success = False)\n")
     
-    if result.get("content_id"):
-        print(f"🆔 Content ID: {result['content_id']}")
+    print("🔍 Field-field dalam response:\n")
     
-    if result.get("category"):
-        print(f"📂 Category: {result['category']}")
+    # 1. Success status
+    print(f"1️⃣  success: {result.get('success', False)}")
+    print("   → Status sama ada analysis berjaya atau tidak")
     
-    if result.get("processing_time"):
-        print(f"⏱️  Processing Time: {result['processing_time']:.2f}s")
+    # 2. Content ID
+    print(f"\n2️⃣  content_id: {result.get('content_id', 'N/A')}")
+    print("   → ID unik untuk content ini dalam database")
+    print("   → Guna ID ini untuk query hasil analysis kemudian")
     
-    # Labels/tags
-    labels = result.get("labels", {})
+    # 3. Labels
+    labels = result.get('labels', {})
+    print(f"\n3️⃣  labels: {len(labels)} labels detected")
+    print("   → Label/tag yang dikesan dalam content")
     if labels:
-        print(f"\n🏷️  Labels ({len(labels)} detected):")
-        sorted_labels = sorted(labels.items(), key=lambda x: x[1], reverse=True)
-        for label, confidence in sorted_labels[:10]:  # Top 10
-            print(f"   • {label}: {confidence:.2%}")
+        top_labels = sorted(labels.items(), key=lambda x: x[1], reverse=True)[:5]
+        print("   Top 5 labels:")
+        for label, score in top_labels:
+            print(f"      • {label}: {score:.2%}")
     
-    # Summary/description
-    if result.get("malay_summary"):
-        print(f"\n🤖 AI Summary:")
-        summary = result["malay_summary"]
+    # 4. Confidence scores
+    confidence = result.get('confidence_scores', {})
+    print(f"\n4️⃣  confidence_scores: {len(confidence)} scores")
+    print("   → Tahap keyakinan untuk setiap detection")
+    if confidence:
+        avg_confidence = sum(confidence.values()) / len(confidence)
+        print(f"   → Purata confidence: {avg_confidence:.2%}")
+    
+    # 5. Category
+    print(f"\n5️⃣  category: {result.get('category', 'unknown')}")
+    print("   → Kategori utama content (animals, nature, technology, dll)")
+    
+    # 6. Processing time
+    print(f"\n6️⃣  processing_time: {result.get('processing_time', 0):.2f} saat")
+    print("   → Masa yang diambil untuk analyze content")
+    
+    # 7. Metadata
+    metadata = result.get('metadata', {})
+    print(f"\n7️⃣  metadata:")
+    if metadata:
+        print("   📸 Image info:")
+        if 'width' in metadata and 'height' in metadata:
+            print(f"     • Resolution: {metadata.get('width', 0)}x{metadata.get('height', 0)}")
+        if 'format' in metadata:
+            print(f"     • Format: {metadata.get('format', 'Unknown')}")
+        if 'file_size' in metadata:
+            size_kb = metadata.get('file_size', 0) / 1024
+            print(f"     • Size: {size_kb:.1f} KB")
+        if 'channels' in metadata:
+            print(f"     • Channels: {metadata.get('channels', 'Unknown')}")
+        
+        # Show aspect ratio if width and height available
+        if 'width' in metadata and 'height' in metadata:
+            width = metadata.get('width', 1)
+            height = metadata.get('height', 1)
+            aspect_ratio = width / height if height != 0 else 1
+            print(f"     • Aspect ratio: {aspect_ratio:.2f}")
+    else:
+        print("   → No metadata available")
+    
+    # 8. Caption/Description
+    if result.get('caption'):
+        print(f"\n8️⃣  caption:")
+        print(f"   📝 Generated caption: {result['caption']}")
+    
+    # 9. Extracted texts (OCR)
+    extracted_texts = result.get('extracted_texts', [])
+    if extracted_texts:
+        print(f"\n9️⃣  extracted_texts: {len(extracted_texts)} text regions")
+        print("   📋 Text extracted from image (OCR):")
+        for i, text in enumerate(extracted_texts[:5], 1):
+            print(f"      {i}. {text}")
+        if len(extracted_texts) > 5:
+            print(f"      ... ({len(extracted_texts) - 5} more texts)")
+    
+    # 10. Malay Summary
+    if result.get('malay_summary'):
+        print(f"\n🔟 🤖 AI SUMMARY (Bahasa Melayu):")
+        print("   " + "═" * 60)
+        summary = result['malay_summary']
         # Format summary untuk better readability
         for line in summary.split('\n'):
             if line.strip():
                 print(f"   {line.strip()}")
+        print("   " + "═" * 60)
     
-    print("\n" + "═" * 50)
+    print("\n" + "═" * 60)
 
 def main():
     """Main function - run interactive test client"""
@@ -325,11 +400,33 @@ def main():
     # Analyze selected file
     result = analyze_file(file_path, file_type)
     
-    # Display results
+    # Display full raw response first
+    display_raw_response(result)
+    
+    # Then display detailed analysis
     display_analysis_results(result)
     
-    print(f"\n✅ Test completed!")
-    print("💡 You can run this script again to test other files")
+    # Summary
+    print(f"\n✅ TEST COMPLETED")
+    print("═" * 60)
+    print("\n📊 Summary:")
+    if not result.get("error"):
+        print(f"   • File: {file_path.name}")
+        print(f"   • Type: {file_type.title()}")
+        print(f"   • Analysis Status: {'SUCCESS' if result.get('success') else 'FAILED'}")
+        if result.get('content_id'):
+            print(f"   • Content ID: {result['content_id']}")
+            print(f"   • Category: {result.get('category', 'unknown')}")
+            print(f"   • Processing Time: {result.get('processing_time', 0):.2f}s")
+    else:
+        print(f"   • Error: {result['error']}")
+    
+    print("\n💡 Next steps:")
+    print("   1. Run script lagi untuk pilih file lain")
+    print("   2. Try different file types (images/videos)")
+    print("   3. Check database untuk lihat stored results")
+    print("   4. Guna content_id untuk API endpoints lain")
+    
     input("\nPress Enter to exit...")
 
 if __name__ == "__main__":

@@ -323,7 +323,7 @@
             "detail": "Start Rust backend dengan SEMUA tech stack: CLIP, BLIP, ResNet, YOLOv8, Whisper, PaddleOCR, EasyOCR, Transformers, MediaPipe, OpenCV, Librosa, MoviePy, Ollama (via PyO3 direct embedding)"
         },
         {
-            "label": "🦀 Start Analisa Video Menggunakan Rust",
+            "label": "🦀 Analisa Video Menggunakan Rust",
             "type": "shell",
             "command": "python",
             "args": [
