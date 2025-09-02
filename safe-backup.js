@@ -158,12 +158,26 @@ cover/
 # ML/AI specific
 models/cache/
 models/downloads/
-*.pkl
-*.joblib
-*.h5
-*.hdf5
-*.model
-*.weights
+models/temp/
+models/*.pkl
+models/*.joblib
+models/*.h5
+models/*.hdf5
+models/*.model
+models/*.weights
+models/*.bin
+models/*.pt
+models/*.pth
+# Keep model config files
+!models/*.json
+!models/*.yaml
+!models/*.yml
+!models/*.txt
+!models/*.md
+
+# Rust specific
+rust-api/target/
+rust-api/Cargo.lock
 
 # Logs
 logs/
@@ -275,14 +289,22 @@ async function backupCurrentStateSafely() {
             'Dockerfile',     // Docker files
             'docker-compose.yml', // docker-compose
             '.gitignore',     // Include gitignore
-            '.vscode/',       // VSCode tasks and settings
+        ];
+
+        // Important directories to include (with size check)
+        const importantDirs = [
+            '.vscode/',       // VSCode tasks and settings (exclude large settings)
             'config/',        // Config directory
             'src/',           // Source directory
             'tests/',         // Tests directory
             'examples/',      // Examples directory
             'docs/',          // Documentation directory
+            'rust-api/src/',  // Rust source code
+            'rust-api/Cargo.toml', // Rust manifest
+            'rust-api/scripts/', // Rust scripts
         ];
 
+        // Add file patterns first
         for (const filePattern of importantFiles) {
             try {
                 if (fs.existsSync(filePattern.replace('*', '').replace('/', '')) || filePattern.includes('*')) {
@@ -291,6 +313,34 @@ async function backupCurrentStateSafely() {
                 }
             } catch (error) {
                 log.warning(`⚠️  Could not add ${filePattern}: ${error.stderr || error.error.message}`);
+            }
+        }
+
+        // Add directories with size check
+        for (const dirPattern of importantDirs) {
+            try {
+                const dirPath = dirPattern.replace('/', '');
+                if (fs.existsSync(dirPath)) {
+                    // Check if directory is too large (more than 1000 files)
+                    try {
+                        const fileCount = await runCommand(`find "${dirPath}" -type f | wc -l`, { ignoreErrors: true });
+                        const count = parseInt(fileCount.trim()) || 0;
+                        
+                        if (count > 1000) {
+                            log.warning(`⚠️  Skipping large directory ${dirPattern} (${count} files)`);
+                            continue;
+                        }
+                        
+                        await runCommand(`git add "${dirPattern}"`, { ignoreErrors: true });
+                        log.debug(`✅ Added directory: ${dirPattern} (${count} files)`);
+                    } catch (error) {
+                        // If file count check fails, try to add anyway
+                        await runCommand(`git add "${dirPattern}"`, { ignoreErrors: true });
+                        log.debug(`✅ Added: ${dirPattern}`);
+                    }
+                }
+            } catch (error) {
+                log.warning(`⚠️  Could not add ${dirPattern}: ${error.stderr || error.error.message}`);
             }
         }
 

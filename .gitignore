@@ -58,12 +58,26 @@ cover/
 # ML/AI specific
 models/cache/
 models/downloads/
-*.pkl
-*.joblib
-*.h5
-*.hdf5
-*.model
-*.weights
+models/temp/
+models/*.pkl
+models/*.joblib
+models/*.h5
+models/*.hdf5
+models/*.model
+models/*.weights
+models/*.bin
+models/*.pt
+models/*.pth
+# Keep model config files
+!models/*.json
+!models/*.yaml
+!models/*.yml
+!models/*.txt
+!models/*.md
+
+# Rust specific
+rust-api/target/
+rust-api/Cargo.lock
 
 # Logs
 logs/
