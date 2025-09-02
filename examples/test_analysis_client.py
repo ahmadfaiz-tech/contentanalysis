@@ -37,14 +37,14 @@ start_time_global = None
 
 def format_malay_summary(summary: str) -> List[str]:
     """
-    Clean formatting for Malay AI summaries with natural line breaks
-    Removes markdown symbols and preserves AI-generated structure
+    Clean formatting for Malay AI summaries with proper left alignment
+    Removes markdown symbols, preserves structure, ensures left alignment
     
     Args:
         summary: Raw AI summary text
         
     Returns:
-        List of formatted lines for clean display
+        List of formatted lines for clean left-aligned display
     """
     if not summary:
         return ["Tiada summary tersedia"]
@@ -55,6 +55,7 @@ def format_malay_summary(summary: str) -> List[str]:
     lines = summary.split('\n')
     
     for line in lines:
+        # Strip whitespace but preserve the original text structure
         line = line.strip()
         
         # Skip completely empty lines
@@ -73,7 +74,6 @@ def format_malay_summary(summary: str) -> List[str]:
             if formatted_lines and formatted_lines[-1] != "":
                 formatted_lines.append("")
             formatted_lines.append(line)
-            formatted_lines.append("")  # Empty line after header
             continue
         
         # Check for main title patterns
@@ -84,7 +84,7 @@ def format_malay_summary(summary: str) -> List[str]:
             formatted_lines.append("")
             continue
         
-        # Add all other lines as-is (no word wrapping)
+        # Add all other lines as-is with proper left alignment (no extra spacing)
         formatted_lines.append(line)
     
     # Clean up consecutive empty lines (keep only one)
@@ -529,13 +529,13 @@ def display_analysis_results(result: Dict[str, Any]):
     # 10. Malay Summary
     if result.get('malay_summary'):
         print(f"\n🔟 🤖 AI SUMMARY (Bahasa Melayu):")
-        print("   " + "═" * 60)
+        print("═" * 60)
         summary = result['malay_summary']
         # Use smart formatting untuk better readability dan clean structure
         formatted_lines = format_malay_summary(summary)
         for line in formatted_lines:
-            print(f"   {line}")
-        print("   " + "═" * 60)
+            print(line)  # Remove indentation for proper left alignment
+        print("═" * 60)
     
     print("\n" + "═" * 60)
 
