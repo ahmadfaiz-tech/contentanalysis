@@ -15,6 +15,8 @@ import json
 import os
 import sys
 import time
+import threading
+import signal
 from pathlib import Path
 from typing import Dict, Any, Optional, List, Tuple
 
@@ -25,6 +27,162 @@ ENDPOINTS = {
     "video": f"{API_BASE_URL}/api/v1/analyze/video", 
     "audio": f"{API_BASE_URL}/api/v1/analyze/audio"
 }
+
+# Global variables for cancellation handling
+cancel_requested = False
+analysis_thread = None
+analysis_result = None
+analysis_error = None
+start_time_global = None
+
+def format_malay_summary(summary: str) -> List[str]:
+    """
+    Clean formatting for Malay AI summaries with natural line breaks
+    Removes markdown symbols and preserves AI-generated structure
+    
+    Args:
+        summary: Raw AI summary text
+        
+    Returns:
+        List of formatted lines for clean display
+    """
+    if not summary:
+        return ["Tiada summary tersedia"]
+    
+    formatted_lines = []
+    
+    # Split by actual newlines from AI response
+    lines = summary.split('\n')
+    
+    for line in lines:
+        line = line.strip()
+        
+        # Skip completely empty lines
+        if not line:
+            # Add single empty line as paragraph separator
+            if formatted_lines and formatted_lines[-1] != "":
+                formatted_lines.append("")
+            continue
+        
+        # Remove markdown bold formatting ** symbols
+        line = line.replace('**', '')
+        
+        # Check if this is a numbered section header (1. TOPIK UTAMA, 2. FAKTA, etc.)
+        if line.startswith(tuple(f"{i}." for i in range(1, 10))):
+            # Add empty line before new section (except first one)
+            if formatted_lines and formatted_lines[-1] != "":
+                formatted_lines.append("")
+            formatted_lines.append(line)
+            formatted_lines.append("")  # Empty line after header
+            continue
+        
+        # Check for main title patterns
+        if any(pattern in line.upper() for pattern in ['ANALISIS', 'SUMMARY', 'RINGKASAN']):
+            if formatted_lines and formatted_lines[-1] != "":
+                formatted_lines.append("")
+            formatted_lines.append(line)
+            formatted_lines.append("")
+            continue
+        
+        # Add all other lines as-is (no word wrapping)
+        formatted_lines.append(line)
+    
+    # Clean up consecutive empty lines (keep only one)
+    cleaned_lines = []
+    prev_empty = False
+    for line in formatted_lines:
+        if line == "":
+            if not prev_empty:
+                cleaned_lines.append(line)
+                prev_empty = True
+        else:
+            cleaned_lines.append(line)
+            prev_empty = False
+    
+    return cleaned_lines
+
+def reset_cancellation_state():
+    """Reset global cancellation state"""
+    global cancel_requested, analysis_result, analysis_error
+    cancel_requested = False
+    analysis_result = None
+    analysis_error = None
+
+def input_monitor():
+    """Monitor user input in separate thread untuk cancel requests"""
+    global cancel_requested
+    
+    try:
+        while not cancel_requested and analysis_thread.is_alive():
+            user_input = input().strip().lower()
+            if user_input == 'c':
+                elapsed = time.time() - start_time_global
+                minutes = int(elapsed // 60)
+                seconds = int(elapsed % 60)
+                print(f"\n⚠️  Cancel diminta selepas {minutes:02d}m {seconds:02d}s")
+                confirm = input("❓ Pasti nak cancel analysis? [y/N]: ").strip().lower()
+                if confirm in ['y', 'yes']:
+                    cancel_requested = True
+                    print("🛑 Membatalkan analysis...")
+                    break
+                else:
+                    print("▶️  Analysis diteruskan...")
+                    print("💡 Tekan 'c' + Enter untuk cancel analysis")
+    except (EOFError, KeyboardInterrupt):
+        # Handle Ctrl+C or input stream closed
+        cancel_requested = True
+
+def progress_monitor(start_time):
+    """Monitor analysis progress and show updates"""
+    global cancel_requested, start_time_global
+    start_time_global = start_time
+    
+    print("\n⏳ Analysis sedang berjalan...")
+    print("💡 Tekan 'c' + Enter untuk cancel analysis")
+    print("─" * 50)
+    
+    # Start input monitoring thread
+    input_thread = threading.Thread(target=input_monitor, daemon=True)
+    input_thread.start()
+    
+    while not cancel_requested and analysis_thread.is_alive():
+        elapsed = time.time() - start_time
+        minutes = int(elapsed // 60)
+        seconds = int(elapsed % 60)
+        
+        # Update progress line
+        print(f"\r🕐 Running for: {minutes:02d}m {seconds:02d}s", end="", flush=True)
+        time.sleep(1)
+    
+    if cancel_requested:
+        print(f"\n❌ Analysis dibatalkan oleh user")
+    else:
+        elapsed = time.time() - start_time
+        print(f"\n✅ Analysis selesai dalam {elapsed:.1f} saat")
+
+def analysis_worker(file_path, endpoint):
+    """Background worker untuk analysis HTTP request"""
+    global analysis_result, analysis_error, cancel_requested
+    
+    try:
+        with open(file_path, 'rb') as f:
+            files = {'file': (file_path.name, f, f'*/*')}
+            
+            # Create session for better connection management
+            session = requests.Session()
+            
+            # Make request dengan long timeout
+            response = session.post(endpoint, files=files, timeout=3600)  # 1 hour max
+            
+            if not cancel_requested:
+                if response.status_code == 200:
+                    analysis_result = response.json()
+                else:
+                    analysis_error = f"HTTP {response.status_code}: {response.text}"
+            
+    except Exception as e:
+        if not cancel_requested:
+            analysis_error = str(e)
 
 def clear_screen():
     """Clear screen cross-platform"""
@@ -218,9 +376,11 @@ def interactive_file_selector(files: List[Tuple[Path, str]]) -> Optional[Tuple[P
 
 def analyze_file(file_path: Path, file_type: str) -> Dict[str, Any]:
     """
-    Send file to Rust backend untuk analysis
+    Send file to Rust backend untuk analysis dengan cancellation support
     Returns: Analysis result atau error info
     """
+    global analysis_thread, cancel_requested
+    
     endpoint = ENDPOINTS.get(file_type)
     if not endpoint:
         return {"error": f"Unsupported file type: {file_type}"}
@@ -230,34 +390,38 @@ def analyze_file(file_path: Path, file_type: str) -> Dict[str, Any]:
     print(f"📁 File: {file_path.name}")
     print(f"📂 Type: {file_type.upper()}")  
     print(f"🌐 Endpoint: {endpoint}")
-    print(f"⏳ Uploading and analyzing...")
     
-    try:
-        # Prepare multipart form data
-        with open(file_path, 'rb') as f:
-            files = {'file': (file_path.name, f, f'*/*')}
-            
-            start_time = time.time()
-            response = requests.post(endpoint, files=files, timeout=300)  # 5 min timeout
-            processing_time = time.time() - start_time
-        
+    # Reset cancellation state
+    reset_cancellation_state()
+    
+    # Start analysis in background thread
+    start_time = time.time()
+    analysis_thread = threading.Thread(
+        target=analysis_worker, 
+        args=(file_path, endpoint),
+        daemon=True
+    )
+    analysis_thread.start()
+    
+    # Start progress monitoring
+    progress_monitor(start_time)
+    
+    # Wait for thread to complete or timeout
+    analysis_thread.join(timeout=5)  # Give thread 5 seconds to cleanup
+    
+    # Handle results
+    if cancel_requested:
+        return {"error": "Analysis dibatalkan oleh user"}
+    elif analysis_error:
+        print(f"❌ Error: {analysis_error}")
+        return {"error": analysis_error}
+    elif analysis_result:
+        processing_time = time.time() - start_time
         print(f"⏱️  Processing time: {processing_time:.2f} seconds")
-        
-        if response.status_code == 200:
-            print("✅ Analysis completed successfully!")
-            return response.json()
-        else:
-            print(f"❌ Error: HTTP {response.status_code}")
-            print(f"Response: {response.text}")
-            return {"error": f"HTTP {response.status_code}: {response.text}"}
-            
-    except requests.exceptions.ConnectionError:
-        print("❌ Connection failed!")
-        print("💡 Make sure Rust backend is running on port 8089")
-        return {"error": "Connection failed"}
-    except Exception as e:
-        print(f"❌ Error: {str(e)}")
-        return {"error": str(e)}
+        print("✅ Analysis completed successfully!")
+        return analysis_result
+    else:
+        return {"error": "Analysis failed - no result received"}
 
 def format_json(data: Dict[str, Any]) -> str:
     """Format JSON supaya senang baca"""
@@ -367,10 +531,10 @@ def display_analysis_results(result: Dict[str, Any]):
         print(f"\n🔟 🤖 AI SUMMARY (Bahasa Melayu):")
         print("   " + "═" * 60)
         summary = result['malay_summary']
-        # Format summary untuk better readability
-        for line in summary.split('\n'):
-            if line.strip():
-                print(f"   {line.strip()}")
+        # Use smart formatting untuk better readability dan clean structure
+        formatted_lines = format_malay_summary(summary)
+        for line in formatted_lines:
+            print(f"   {line}")
         print("   " + "═" * 60)
     
     print("\n" + "═" * 60)

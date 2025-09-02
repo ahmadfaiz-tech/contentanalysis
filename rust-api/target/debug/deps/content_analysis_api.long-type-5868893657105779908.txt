@@ -1,0 +1,1 @@
+Result<ml::models::AnalysisResult, anyhow::Error>

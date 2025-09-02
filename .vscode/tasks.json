@@ -323,6 +323,26 @@
             "detail": "Start Rust backend dengan SEMUA tech stack: CLIP, BLIP, ResNet, YOLOv8, Whisper, PaddleOCR, EasyOCR, Transformers, MediaPipe, OpenCV, Librosa, MoviePy, Ollama (via PyO3 direct embedding)"
         },
         {
+            "label": "🦀Rust Backend (Hot Reload)",
+            "type": "shell",
+            "command": "scripts\\dev.bat",
+            "args": [],
+            "options": {
+                "cwd": "${workspaceFolder}/rust-api"
+            },
+            "group": "build",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "new",
+                "showReuseMessage": true,
+                "clear": false
+            },
+            "problemMatcher": [],
+            "detail": "Start Rust backend dengan hot reload - automatically restart bila detect file changes dalam src/ directory"
+        },
+        {
             "label": "🦀 Analisa Video Menggunakan Rust",
             "type": "shell",
             "command": "python",

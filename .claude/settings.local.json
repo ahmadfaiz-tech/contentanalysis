@@ -15,7 +15,13 @@
       "Bash(cargo check:*)",
       "Bash(systemctl:*)",
       "Bash(sudo service:*)",
-      "Bash(cat:*)"
+      "Bash(cat:*)",
+      "Bash(rg:*)",
+      "Bash(python test_ollama_vision.py:*)",
+      "Bash(python3:*)",
+      "Bash(python:*)",
+      "Bash(cargo build:*)",
+      "Bash(ollama list:*)"
     ],
     "deny": [],
     "ask": []
