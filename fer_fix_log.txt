@@ -1,0 +1,3 @@
+[Thu 04/09/2025 22:57:32.50] Starting FER installation fix 
+[ERROR] Pillow downgrade failed 
+[ERROR] facenet-pytorch installation failed 

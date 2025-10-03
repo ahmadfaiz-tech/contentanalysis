@@ -1,0 +1,48 @@
+{
+  "extracted_texts": [
+    "Sudah",
+    "Cukup?",
+    "Fuziah",
+    "Siapa kata RM200 tak boleh,",
+    "cukup,kenaRM5o0?",
+    "Siapa",
+    "Kata",
+    "Tak",
+    "Boleh?",
+    "BESTI",
+    "be",
+    "Jangan cakap perkara tak",
+    "RM200 Sudah",
+    "ISU SEMASA",
+    "MALAYSIA",
+    "PENAFIAN",
+    "VIDEO",
+    "DIPEROLEH",
+    "MELALUI",
+    "SERTA",
+    "KANDUNGAN",
+    "TULAR",
+    "verygood!",
+    "Harga very good",
+    "Terima kasih, terima kasih!",
+    "Kita ada biskut 2, kita ada",
+    "Milo yang 850q.",
+    "sardin,",
+    "Kari",
+    "cap King Cup 2, kita ada",
+    "tepung 2,minyak.",
+    "5 kilo. Ini untuk buat teh"
+  ],
+  "audio_analysis": {
+    "content": {
+      "transcript": "Siapa kata 200 injured tak boleh? Tak sifu, kepada 500 injured. Tangan cakap perang tak benar. Okey, lapang Basmela ni bagus ni, lada. Very good, thank you. Wah, kalau mana? Terima kasih, terima kasih. kita ada biskot dua, kita ada milo yang 850 gram, kita ada bagi dua, kita ada sardin Cikap, kinkap, dua, kita ada tepung, dua, minyak 5 kilo, ini untuk buat te tarik Terak, 5 kilo Cak, rambutan Ini Okey ini semua, hitam, adanya, jenanya 136 rm 30 sen jadi minyak, ayam, beras, biskut, bagi, kaki, kilung, kawang, kentang 136 rm siapa kata 200 rm tak boleh, itu kurang ke 500 rm Jangan cakap teruk tak bila. Saya sendiri tengok dan saya sendiri beli.",
+      "language": "ms",
+      "method": "whisper_enhanced"
+    }
+  },
+  "file_name": "test video panjang.mp4",
+  "metadata": {
+    "file_path": "/path/to/test video panjang.mp4",
+    "frame_count": 3348.0
+  }
+}

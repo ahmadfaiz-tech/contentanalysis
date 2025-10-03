@@ -84,6 +84,10 @@ mutagen>=1.47.0
 # AI & Language Models
 ollama>=0.3.0
 
+# Sentiment Analysis
+vaderSentiment>=3.3.2
+textblob>=0.17.1
+
 # Optional - Advanced Features
 # redis>=4.6.0
 # celery>=5.3.0

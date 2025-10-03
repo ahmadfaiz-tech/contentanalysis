@@ -290,8 +290,8 @@ class DatabaseConnection:
             return self.execute_query(fallback_query, (limit,))
         
     def create_tables(self):
-        """Create database tables if they don't exist"""
-        with open('src/database/schema.sql', 'r') as f:
+        """Create database tables if they don't exist - using multidimensional schema"""
+        with open('src/database/schema_v3_multidimensional.sql', 'r') as f:
             schema = f.read()
             
         with self.get_connection() as connection:
@@ -300,7 +300,7 @@ class DatabaseConnection:
             connection.commit()
             cursor.close()
             
-        logger.info("Database tables created successfully")
+        logger.info("Multidimensional database tables created successfully")
         
     def close(self):
         """Close all connections in the pool"""

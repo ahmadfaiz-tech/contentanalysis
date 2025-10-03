@@ -386,6 +386,28 @@
             },
             "problemMatcher": [],
             "detail": "Check status semua tech stack yang loaded dalam Rust backend (CLIP, BLIP, YOLOv8, Whisper, OCR, dll)"
+        },
+        {
+            "label": "📊 Database Content Analysis",
+            "type": "shell",
+            "command": "python",
+            "args": [
+                "examples/database_content_analysis.py"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": "build",
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "new",
+                "showReuseMessage": true,
+                "clear": false
+            },
+            "problemMatcher": [],
+            "detail": "Analyze all content analysis results from database to identify data quality issues - focus on NASI project content vs development testing"
         }
     ]
 }

@@ -1,0 +1,5 @@
+[Thu 04/09/2025 22:17:43.61] Starting AI dependencies installation 
+[ERROR] spaCy installation failed 
+[ERROR] FER installation failed 
+[ERROR] OpenCV installation failed 
+[ERROR] scikit-learn installation failed 

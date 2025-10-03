@@ -1868,18 +1868,23 @@ Sila berikan analisis mendalam terhadap gambar ini untuk tujuan akademik dan pen
 
 {context}
 
-**TUGASAN ANALISIS:**
+TUGASAN ANALISIS:
 Berikan analisis berstruktur dalam Bahasa Melayu yang merangkumi:
 
-1. **DESKRIPSI VISUAL UTAMA**: Huraikan elemen visual utama, objek, atau subjek yang dominan dalam gambar dengan terperinci
+1. DESKRIPSI VISUAL UTAMA
+Huraikan elemen visual utama, objek, atau subjek yang dominan dalam gambar dengan terperinci
 
-2. **KOMPOSISI DAN ELEMEN**: Analisis komposisi gambar, warna, pencahayaan, dan elemen artistik atau teknikal yang ketara
+2. KOMPOSISI DAN ELEMEN  
+Analisis komposisi gambar, warna, pencahayaan, dan elemen artistik atau teknikal yang ketara
 
-3. **KANDUNGAN TEKS DAN MAKLUMAT**: WAJIB sertakan sebarang teks, nombor, logo, atau maklumat bertulis yang kelihatan dalam gambar
+3. KANDUNGAN TEKS DAN MAKLUMAT
+WAJIB sertakan sebarang teks, nombor, logo, atau maklumat bertulis yang kelihatan dalam gambar
 
-4. **KONTEKS DAN INTERPRETASI**: Berikan interpretasi konteks gambar, situasi, lokasi, atau mesej yang cuba disampaikan
+4. KONTEKS DAN INTERPRETASI
+Berikan interpretasi konteks gambar, situasi, lokasi, atau mesej yang cuba disampaikan
 
-5. **NILAI INFORMATIF DAN KESIMPULAN**: Rumuskan nilai informatif, pendidikan, atau komunikatif serta kesimpulan berdasarkan analisis visual
+5. NILAI INFORMATIF DAN KESIMPULAN
+Rumuskan nilai informatif, pendidikan, atau komunikatif serta kesimpulan berdasarkan analisis visual
 
 PANDUAN PENTING:
 - MESTI gunakan maklumat spesifik dari elemen visual yang dikesan
@@ -1887,6 +1892,8 @@ PANDUAN PENTING:
 - Jika ada teks, WAJIB transkripsi dan analisis maknanya
 - Setiap seksyen 2-3 ayat dan berdasarkan fakta visual sebenar
 - Analisis mestilah objektif dan menyeluruh
+- JANGAN guna tanda ### atau markdown formatting
+- Guna format nombor biasa seperti "1. TAJUK" bukan "### 1. TAJUK"
 
 ANALISIS BERSTRUKTUR:
 """
@@ -1926,7 +1933,7 @@ Detailed Summary in Bahasa Melayu:"""
                     "temperature": 0.7,
                     "top_p": 0.9,
                     "num_predict": ollama_config.get('performance', {}).get('num_predict', 2000),
-                    "stop": ["END_ANALYSIS", "###"],
+                    "stop": ["END_ANALYSIS", "###", "**"],
                 }
             )
             
@@ -1938,8 +1945,15 @@ Detailed Summary in Bahasa Melayu:"""
                 import re
                 summary = re.sub(r'\n{3,}', '\n\n', summary)
                 
+                # Remove ### markdown headers (primary fix)
+                summary = re.sub(r'#+\s*', '', summary)
+                
                 # Remove markdown bold formatting for cleaner output
                 summary = summary.replace('**', '')
+                
+                # Remove any remaining markdown formatting
+                summary = summary.replace('*', '')
+                summary = summary.replace('_', '')
                 
                 # Ensure proper formatting for numbered points
                 pattern = r'(\d+\.\s*[A-Z][A-Z\s]+?)([A-Z][a-z])'

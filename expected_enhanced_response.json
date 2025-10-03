@@ -1,0 +1,131 @@
+{
+  "success": true,
+  "content_id": 750858180220817408,
+  "labels": {
+    "lifestyle": 0.75,
+    "food": 0.68,
+    "entertainment": 0.55
+  },
+  "confidence_scores": {
+    "lifestyle": 0.75,
+    "food": 0.68,
+    "entertainment": 0.55
+  },
+  "category": "lifestyle",
+  "processing_time": 1038.81,
+  "metadata": {
+    "frame_count": 3348.0,
+    "analysis_method": "multi_dimensional_v3"
+  },
+  "malay_summary": "Video ini menunjukkan perbualan tentang kemampuan mencapai sesuatu dengan RM200, serta pembahasan tentang bahan-bahan makanan termasuk biskut, Milo, sardin, dan minyak. Terdapat penekanan tentang tidak berniat menuduh atau memfitnah.",
+  "extracted_texts": [
+    "Sudah", "Cukup?", "Fuziah", "Siapa kata RM200 tak boleh",
+    "ISU SEMASA", "MALAYSIA", "verygood!", "Terima kasih"
+  ],
+  "audio_analysis": {
+    "transcript": "Siapa kata 200 injured tak boleh? kita ada milo yang 850 gram...",
+    "language": "ms"
+  },
+  "combined_text_content": [
+    "Sudah", "Cukup?", "Fuziah", "Siapa kata RM200 tak boleh"
+  ],
+  "message": "Video analysis completed successfully",
+  
+  "_comment": "===== ENHANCED MULTI-DIMENSIONAL CLASSIFICATION RESULTS =====",
+  
+  "primary_classification": {
+    "category": "lifestyle",
+    "confidence": 0.75,
+    "secondary_category": "food",
+    "secondary_confidence": 0.68,
+    "tertiary_category": "entertainment",
+    "tertiary_confidence": 0.55
+  },
+  
+  "emotional_profile": {
+    "happy": 0.72,
+    "funny": 0.45,
+    "inspiring": 0.38,
+    "relaxing": 0.25,
+    "exciting": 0.32,
+    "sad": 0.05,
+    "angry": 0.08,
+    "surprising": 0.28,
+    "dominant_emotion": "happy",
+    "emotion_intensity": 0.72
+  },
+  
+  "purpose_analysis": {
+    "entertainment": 0.65,
+    "educational": 0.42,
+    "promotional": 0.35,
+    "inspirational": 0.48,
+    "news": 0.25,
+    "tutorial": 0.15,
+    "lifestyle": 0.78,
+    "dominant_purpose": "lifestyle"
+  },
+  
+  "engagement_predictions": {
+    "viral_potential": 0.58,
+    "watch_time_predictor": 0.73,
+    "shareability_score": 0.67,
+    "comment_worthiness": 0.71,
+    "like_probability": 0.69,
+    "save_probability": 0.42
+  },
+  
+  "demographic_analysis": {
+    "age_targeting": {
+      "gen_z": 0.45,
+      "millennial": 0.72,
+      "gen_x": 0.68,
+      "boomer": 0.55,
+      "primary_age_group": "millennial"
+    },
+    "gender_appeal": {
+      "male": 0.52,
+      "female": 0.63,
+      "non_binary": 0.35,
+      "gender_neutrality": 0.58
+    },
+    "interest_profile": {
+      "technology": 0.15,
+      "lifestyle": 0.82,
+      "sports": 0.08,
+      "arts": 0.22,
+      "business": 0.38,
+      "health": 0.25,
+      "food": 0.75,
+      "travel": 0.12,
+      "gaming": 0.05,
+      "fashion": 0.18,
+      "dominant_interest": "lifestyle"
+    }
+  },
+  
+  "style_analysis": {
+    "production_quality": 0.45,
+    "visual_aesthetics": 0.38,
+    "audio_quality": 0.65,
+    "dominant_format": "showcase"
+  },
+  
+  "temporal_analysis": {
+    "trending_relevance": 0.42,
+    "evergreen_potential": 0.68,
+    "viral_timing_score": 0.58,
+    "seasonal_relevance": "general"
+  },
+  
+  "recommendation_ready": true,
+  "overall_score": 0.67,
+  
+  "_analysis_insights": {
+    "content_type": "Malaysian lifestyle content discussing budget shopping",
+    "target_audience": "Millennial females interested in lifestyle and food",
+    "viral_factors": ["Local Malaysian context", "Budget discussion", "Food items"],
+    "engagement_drivers": ["Question format", "Price comparison", "Local relevance"],
+    "recommendation_strength": "High - Strong lifestyle and food appeal with local context"
+  }
+}
