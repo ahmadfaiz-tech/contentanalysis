@@ -19,6 +19,9 @@ set RUST_BACKTRACE=1
 set ENABLE_NATIVE_FALLBACK=true
 set WORKER_POOL_SIZE=4
 
+REM Force PyO3 to use Python 3.12 from venv312
+set PYO3_PYTHON=D:\Projects\contentanalysis\venv312\Scripts\python.exe
+
 echo Starting cargo-watch...
 echo Press Ctrl+C to stop
 echo ----------------------------------------

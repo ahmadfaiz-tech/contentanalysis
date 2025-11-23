@@ -16,6 +16,13 @@ import pandas as pd
 import msvcrt  # For Windows key detection
 import textwrap  # For text wrapping
 
+# Fix Windows console encoding for emoji support + DISABLE OUTPUT BUFFERING
+if sys.platform == 'win32':
+    import io
+    # line_buffering=True forces flush after every line
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', line_buffering=True)
+    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', line_buffering=True)
+
 # Database connection parameters
 DB_CONFIG = {
     'host': 'localhost',
@@ -61,11 +68,11 @@ class DatabaseContentAnalyzer:
                 ctr.temporal_trending_now, ctr.temporal_evergreen, ctr.meme_potential,
                 csa.production_quality, csa.visual_aesthetics, csa.dominant_format
             FROM content_analysis ca
-            LEFT JOIN content_classifications cc ON ca.id = cc.content_id  
+            LEFT JOIN content_classifications cc ON ca.id = cc.content_id
             LEFT JOIN content_demographics cd ON ca.id = cd.content_id
             LEFT JOIN content_temporal_relevance ctr ON ca.id = ctr.content_id
             LEFT JOIN content_style_analysis csa ON ca.id = csa.content_id
-            ORDER BY ca.id ASC
+            ORDER BY ca.id DESC
             """
             
             self.cursor.execute(query)
@@ -442,42 +449,64 @@ class DatabaseContentAnalyzer:
     def arrow_key_selector(self, content_list, content_label):
         """Arrow key navigation untuk content selection"""
         selected_index = 0
-        
+        first_iteration = True
+
+        # Flush stdin buffer at the start to ensure clean state
+        if os.name == 'nt':
+            import time
+            print("🔧 Initializing input system...", flush=True)
+            time.sleep(0.2)  # Increased delay for output to complete
+            flushed_count = 0
+            while msvcrt.kbhit():
+                msvcrt.getch()
+                flushed_count += 1
+            if flushed_count > 0:
+                print(f"🔧 Flushed {flushed_count} buffered key(s)", flush=True)
+
         while True:
-            # Clear screen and show menu
-            os.system('cls' if os.name == 'nt' else 'clear')
-            print(f"\n📋 {content_label} Content List:")
-            print("=" * 80)
-            
+            # Don't clear screen - less disruptive and user can see scroll history
+            # os.system('cls' if os.name == 'nt' else 'clear')
+
+            # Only print header on first iteration (avoid duplicate)
+            if first_iteration:
+                first_iteration = False
+            else:
+                # Visual separator for updates
+                print("\n" + "─" * 80)
+
             # Show content list dengan highlighting
             for i, record in enumerate(content_list):
-                r2_url = (record.get('r2_url', '') or 
-                         record.get('url', '') or 
+                r2_url = (record.get('r2_url', '') or
+                         record.get('url', '') or
                          record.get('file_url', '') or '')
                 file_name = record.get('file_name', 'unknown')
                 record_id = record.get('id', 'unknown')
                 analysis_date = record.get('analysis_date', 'unknown')
                 file_type = record.get('file_type', 'unknown')
-                
+
                 # Highlight selected item
                 prefix = "► " if i == selected_index else "  "
                 highlight = "🔍" if i == selected_index else " "
-                
-                print(f"{prefix}{highlight} {i+1:2}. ID: {record_id} | {file_name} ({file_type})")
+
+                print(f"{prefix}{highlight} {i+1:2}. ID: {record_id} | {file_name} ({file_type})", flush=True)
                 if i == selected_index:
-                    print(f"      📅 {analysis_date}")
-                    print(f"      🔗 {r2_url[:70]}...")
-                print()
+                    print(f"      📅 {analysis_date}", flush=True)
+                    print(f"      🔗 {r2_url[:70]}...", flush=True)
+                print(flush=True)
             
             # Instructions
-            print("=" * 80)
-            print("🎮 Navigation:")
-            print("  ↑/↓  Navigate up/down")
-            print("  Enter  Select current item")
-            print("  'a'    Select all items")
-            print("  'q'    Quit")
-            print(f"\nCurrent: {selected_index + 1}/{len(content_list)}")
-            
+            print("=" * 80, flush=True)
+            print("🎮 Navigation Controls:", flush=True)
+            print("  ↑/↓ Arrow Keys  Navigate up/down", flush=True)
+            print("  Enter          Select current item for analysis", flush=True)
+            print("  'a' Key        Select ALL items", flush=True)
+            print("  'q' Key        Quit without analyzing", flush=True)
+            print(f"\n📍 Current Selection: {selected_index + 1}/{len(content_list)}", flush=True)
+            print("=" * 80, flush=True)
+            print("⏳ WAITING FOR YOUR INPUT - Press a key to navigate...", flush=True)
+            print("=" * 80, flush=True)
+            sys.stdout.flush()  # Force flush all pending output
+
             # Get key input
             key = self.get_key_input()
             
@@ -495,8 +524,16 @@ class DatabaseContentAnalyzer:
     def get_key_input(self):
         """Detect arrow key input untuk navigation"""
         if os.name == 'nt':  # Windows
+            # CRITICAL FIX: Flush stdin buffer to remove any buffered input from VSCode task execution
+            # This prevents automatic Enter key detection from buffered newlines
+            while msvcrt.kbhit():  # While keyboard buffer has data
+                msvcrt.getch()     # Read and discard it
+
             while True:
+                print("  🎮 Waiting for keypress...", flush=True)
                 key = msvcrt.getch()
+                print(f"  ✓ Key detected: {repr(key)}", flush=True)
+
                 if key == b'\xe0':  # Arrow key prefix on Windows
                     key = msvcrt.getch()
                     if key == b'H':  # Up arrow
@@ -509,6 +546,10 @@ class DatabaseContentAnalyzer:
                     return 'a'
                 elif key.lower() == b'q':
                     return 'q'
+                else:
+                    # Invalid key pressed - ignore and wait for valid input
+                    print(f"  ⚠️  Invalid key. Please use: ↑↓ arrows, Enter, 'a', or 'q'", flush=True)
+                    continue
         else:  # Linux/Mac - fallback to regular input
             try:
                 choice = input("\nUse arrow keys (up/down), Enter to select, 'a' for all, 'q' to quit: ").strip().lower()

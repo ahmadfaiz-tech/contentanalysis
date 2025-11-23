@@ -35,18 +35,18 @@ function runCommand(command, options = {}) {
         // Handle Windows stderr redirect
         const isWindows = process.platform === 'win32';
         let finalCommand = command;
-        
+
         // Replace 2>nul with proper Windows/Unix redirect
         if (isWindows) {
             finalCommand = command.replace(/2>nul/g, '2>NUL');
         } else {
             finalCommand = command.replace(/2>nul/g, '2>/dev/null');
         }
-        
-        exec(finalCommand, { 
-            ...options, 
+
+        exec(finalCommand, {
+            ...options,
             shell: isWindows ? 'cmd.exe' : '/bin/sh',
-            windowsHide: true 
+            windowsHide: true
         }, (error, stdout, stderr) => {
             if (error && !options.ignoreErrors) {
                 reject({ error, stderr });
@@ -57,15 +57,99 @@ function runCommand(command, options = {}) {
     });
 }
 
+// Fungsi untuk detect Git ownership issue
+async function detectOwnershipIssue() {
+    try {
+        // Try to run a simple git command
+        await runCommand('git status');
+        return false; // No ownership issue
+    } catch (error) {
+        const errorMsg = error.stderr || error.error?.message || '';
+        if (errorMsg.includes('dubious ownership') || errorMsg.includes('detected dubious ownership')) {
+            return true; // Ownership issue detected
+        }
+        return false;
+    }
+}
+
+// Fungsi untuk auto-fix Git ownership issue
+async function fixOwnershipIssue() {
+    log.info('🔧 Fixing Git ownership issue...');
+
+    try {
+        const currentDir = process.cwd().replace(/\\/g, '/');
+
+        // Add safe directory to global Git config
+        await runCommand(`git config --global --add safe.directory "${currentDir}"`);
+        log.success('✅ Git ownership issue fixed');
+
+        // Verify fix worked
+        await runCommand('git status');
+        log.success('✅ Git is now working correctly');
+        return true;
+    } catch (error) {
+        log.warning('⚠️  Auto-fix failed, will try clean restart');
+        return false;
+    }
+}
+
+// Fungsi untuk clean restart Git repository
+async function cleanRestartGit() {
+    log.warning('🔄 Performing clean Git restart...');
+
+    try {
+        // Remove old .git folder
+        const gitPath = path.join(process.cwd(), '.git');
+        if (fs.existsSync(gitPath)) {
+            log.info('🗑️  Removing old .git folder...');
+            fs.rmSync(gitPath, { recursive: true, force: true });
+            log.success('✅ Old .git folder removed');
+        }
+
+        // Initialize fresh Git repository
+        log.info('📁 Initializing fresh Git repository...');
+        await runCommand('git init');
+        log.success('✅ Fresh Git repository created');
+
+        return true;
+    } catch (error) {
+        log.error(`❌ Clean restart failed: ${error.stderr || error.error.message}`);
+        throw error;
+    }
+}
+
 // Fungsi untuk setup Git repository
 async function setupGit() {
     log.info('🔧 Setup Git repository...');
-    
+
     try {
-        // Initialize git jika belum
-        if (!fs.existsSync('.git')) {
+        // Check if .git exists
+        const gitExists = fs.existsSync('.git');
+
+        if (gitExists) {
+            // Check for ownership issues
+            log.info('🔍 Checking Git ownership...');
+            const hasOwnershipIssue = await detectOwnershipIssue();
+
+            if (hasOwnershipIssue) {
+                log.warning('⚠️  Git ownership issue detected (common after laptop format)');
+
+                // Try to auto-fix
+                const fixed = await fixOwnershipIssue();
+
+                if (!fixed) {
+                    // Auto-fix failed, do clean restart
+                    log.warning('⚠️  Auto-fix failed, performing clean restart...');
+                    await cleanRestartGit();
+                }
+            } else {
+                log.success('✅ Git ownership is OK');
+            }
+        } else {
+            // Initialize fresh Git repository
             log.info('📁 Initializing Git repository...');
             await runCommand('git init');
+            log.success('✅ Git repository initialized');
         }
 
         // Configure Git untuk Windows

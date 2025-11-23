@@ -171,8 +171,8 @@ def analysis_worker(file_path, endpoint):
             # Create session for better connection management
             session = requests.Session()
             
-            # Make request dengan long timeout
-            response = session.post(endpoint, files=files, timeout=3600)  # 1 hour max
+            # Make request dengan NO timeout limit (will wait until complete)
+            response = session.post(endpoint, files=files, timeout=None)  # No timeout limit
             
             if not cancel_requested:
                 if response.status_code == 200:
@@ -438,10 +438,20 @@ def display_analysis_results(result: Dict[str, Any]):
     """Display analysis results dalam format lengkap seperti test_upload_video.py"""
     print(f"\n📊 PENJELASAN RESPONSE")
     print("═" * 60)
-    
-    if result.get("error"):
+
+    # Only show error if success is False AND there's a critical error
+    # Multi-dimensional classification errors are non-critical
+    if result.get("error") and not result.get("success"):
         print(f"❌ Analysis GAGAL: {result['error']}")
         return
+
+    # Show warning for non-critical errors (like transformers import)
+    if result.get("error") and result.get("success"):
+        if "transformers" in result.get("error", "").lower():
+            print(f"⚠️  Optional feature gagal (multi-dimensional classification): {result['error'][:150]}...")
+            print(f"    Core analysis features tetap berjaya! ✅\n")
+        else:
+            print(f"⚠️  Warning: {result['error'][:150]}...\n")
     
     # Check success status
     success = result.get('success', False)
@@ -486,7 +496,28 @@ def display_analysis_results(result: Dict[str, Any]):
     # 6. Processing time
     print(f"\n6️⃣  processing_time: {result.get('processing_time', 0):.2f} saat")
     print("   → Masa yang diambil untuk analyze content")
-    
+
+    # 6.5 Timing Breakdown (NEW!)
+    timing_breakdown = result.get('timing_breakdown', {})
+    if timing_breakdown:
+        print(f"\n⏱️  TIMING BREAKDOWN:")
+        print("   ═" * 30)
+        if 'step1_metadata_extraction' in timing_breakdown:
+            print(f"   📊 Step 1 - Metadata extraction:     {timing_breakdown['step1_metadata_extraction']:.2f}s")
+        if 'step2_ocr_extraction' in timing_breakdown:
+            print(f"   🔤 Step 2 - OCR text extraction:     {timing_breakdown['step2_ocr_extraction']:.2f}s")
+        if 'step3_audio_analysis' in timing_breakdown:
+            print(f"   🎵 Step 3 - Audio analysis (Whisper): {timing_breakdown['step3_audio_analysis']:.2f}s")
+        if 'step4_ollama_summary' in timing_breakdown:
+            print(f"   🤖 Step 4 - Ollama AI summary:       {timing_breakdown['step4_ollama_summary']:.2f}s")
+        if 'step5_category_classification' in timing_breakdown:
+            print(f"   🏷️  Step 5 - Category classification: {timing_breakdown['step5_category_classification']:.2f}s")
+        if 'step6_multidimensional_analysis' in timing_breakdown:
+            print(f"   📈 Step 6 - Multidimensional:        {timing_breakdown['step6_multidimensional_analysis']:.2f}s")
+        if 'total_processing_time' in timing_breakdown:
+            print(f"   ⏰ TOTAL PROCESSING TIME:            {timing_breakdown['total_processing_time']:.2f}s")
+        print("   ═" * 30)
+
     # 7. Metadata
     metadata = result.get('metadata', {})
     print(f"\n7️⃣  metadata:")

@@ -68,7 +68,7 @@
         {
             "label": "🧪 Test Video Upload",
             "type": "shell",
-            "command": "python",
+            "command": "${workspaceFolder}\\venv\\Scripts\\python.exe",
             "args": [
                 "examples/test_upload_video.py"
             ],
@@ -90,7 +90,7 @@
         {
             "label": "🔄 Run Database Migration",
             "type": "shell",
-            "command": "python",
+            "command": "${workspaceFolder}\\venv\\Scripts\\python.exe",
             "args": [
                 "migrate_to_snowflake.py",
                 "--apply"
@@ -113,7 +113,7 @@
         {
             "label": "🐍 Install Python Dependencies",
             "type": "shell",
-            "command": "pip",
+            "command": "${workspaceFolder}\\venv\\Scripts\\pip.exe",
             "args": [
                 "install",
                 "-r",
@@ -137,7 +137,7 @@
         {
             "label": "🔍 Check Server Status",
             "type": "shell",
-            "command": "python",
+            "command": "${workspaceFolder}\\venv\\Scripts\\python.exe",
             "args": [
                 "-c",
                 "import requests; print('✅ Server running' if requests.get('http://localhost:8088/health').status_code == 200 else '❌ Server not running')"
@@ -182,7 +182,7 @@
         {
             "label": "🧪 Run All Tests",
             "type": "shell",
-            "command": "python",
+            "command": "${workspaceFolder}\\venv\\Scripts\\python.exe",
             "args": [
                 "-m",
                 "pytest",
@@ -258,7 +258,7 @@
         {
             "label": "📋 Check Project Status",
             "type": "shell",
-            "command": "python",
+            "command": "${workspaceFolder}\\venv\\Scripts\\python.exe",
             "args": [
                 "-c",
                 "import os, sys; print('🐍 Python version:', sys.version.split()[0]); print('📁 Working directory:', os.getcwd()); print('📦 Requirements.txt exists:', os.path.exists('requirements.txt')); print('🗄️ Database config exists:', os.path.exists('config/database.ini')); print('🚀 Server script exists:', os.path.exists('start_server.py'))"
@@ -281,7 +281,7 @@
         {
             "label": "🎬 Test Video Upload (Enhanced)",
             "type": "shell",
-            "command": "python",
+            "command": "${workspaceFolder}\\venv\\Scripts\\python.exe",
             "args": [
                 "examples/test_upload_video.py"
             ],
@@ -345,7 +345,7 @@
         {
             "label": "🦀 Analisa Video Menggunakan Rust",
             "type": "shell",
-            "command": "python",
+            "command": "${workspaceFolder}\\venv\\Scripts\\python.exe",
             "args": [
                 "examples/test_analysis_client.py"
             ],
@@ -367,7 +367,7 @@
         {
             "label": "📊 Check Rust Tech Stack Status",
             "type": "shell",
-            "command": "python",
+            "command": "${workspaceFolder}\\venv\\Scripts\\python.exe",
             "args": [
                 "-c",
                 "import requests; import json; r = requests.get('http://localhost:8089/api/v1/models/status'); print(json.dumps(r.json(), indent=2)) if r.status_code == 200 else print('❌ Rust backend not running on port 8089')"
@@ -390,7 +390,7 @@
         {
             "label": "📊 Database Content Analysis",
             "type": "shell",
-            "command": "python",
+            "command": "${workspaceFolder}\\venv\\Scripts\\python.exe",
             "args": [
                 "examples/database_content_analysis.py"
             ],
